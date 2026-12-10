@@ -108,7 +108,9 @@ var procurementAuthorizedStatuses = map[string]bool{
 }
 
 // commitmentAuthorized reports whether fulfilment may proceed, writing the HTTP
-// error itself when it may not.
+// error itself when it may not. req must be the stored request: its ApprovedAt
+// decides whether a missing requisition means "not imported yet" or "predates
+// the integration".
 //
 // Fleet's own approval authorizes the vehicle, driver and litres. It does not
 // authorize the spend: procurement imports an approved fuel request as a
@@ -119,18 +121,28 @@ var procurementAuthorizedStatuses = map[string]bool{
 // Deliberately NOT a payment check. Fuel is routinely bought on credit and the
 // requisition chain disburses nothing; waiting for payment would ground
 // vehicles over an invoice that is not due.
-func (f *FuelRequests) commitmentAuthorized(c *gin.Context, id string) bool {
+func (f *FuelRequests) commitmentAuthorized(c *gin.Context, req models.FuelRequest) bool {
 	if !f.cfg.FuelAuthorizationGateEnabled || f.procurement == nil {
 		return true
 	}
+	id := req.ID
 
 	reqn, err := f.procurement.GetRequisitionByOrigin(c.Request.Context(), id)
 	if errors.Is(err, procurementclient.ErrRequisitionNotFound) {
-		// No requisition for this request: either the bridge has not processed
-		// the approval event yet, or this request predates the integration.
-		// There is no chain to wait for, so fleet's approval is the only
-		// authorization there is and it stands.
-		return true
+		// A request approved before the cutover predates the integration:
+		// there is no chain to wait for, and fleet's approval stands.
+		if approvedBefore(req.ApprovedAt, f.cfg.FuelAuthorizationSince) {
+			return true
+		}
+		// Otherwise the bridge has not imported it yet. Treating that as
+		// authorized let any fulfilment racing the approval event — or any
+		// request procurement could not import — skip the GM and CEO bands
+		// entirely. Wait instead; the import normally lands within seconds.
+		c.JSON(http.StatusConflict, gin.H{
+			"error":              "procurement has not received this request yet; retry shortly",
+			"requiredAuthorized": "Approved for Procurement",
+		})
+		return false
 	}
 	if err != nil {
 		if f.cfg.FuelAuthorizationFailOpen {
@@ -156,6 +168,37 @@ func (f *FuelRequests) commitmentAuthorized(c *gin.Context, id string) bool {
 		"requiredAuthorized": "Approved for Procurement",
 	})
 	return false
+}
+
+// approvedBefore reports whether a request's approval stamp falls before the
+// gate cutover. A zero cutover means no request is grandfathered, and an
+// unreadable stamp is never grandfathered.
+func approvedBefore(approvedAt string, cutover time.Time) bool {
+	if cutover.IsZero() {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(approvedAt))
+	if err != nil {
+		return false
+	}
+	return t.Before(cutover)
+}
+
+// fulfilmentWithinApproval refuses pump actuals above what was approved, plus
+// the configured tolerance. Litres are always checked (requestedLitres is
+// required); the total only when the request carried an estimate, since that
+// estimate is the amount procurement's desks signed for.
+func fulfilmentWithinApproval(req models.FuelRequest, litres, total, tolerancePct float64) error {
+	limit := 1 + tolerancePct/100
+	if litres > req.RequestedLitres*limit+0.005 {
+		return fmt.Errorf("fulfilment of %.2f L exceeds the %.2f L approved (tolerance %.0f%%); raise a further request for the difference",
+			litres, req.RequestedLitres, tolerancePct)
+	}
+	if req.EstTotal > 0 && total > req.EstTotal*limit+0.005 {
+		return fmt.Errorf("fulfilment total %.2f exceeds the %.2f approved (tolerance %.0f%%); raise a further request for the difference",
+			total, req.EstTotal, tolerancePct)
+	}
+	return nil
 }
 
 // createFromRequestBody carries the fuel-specific fields the service request
@@ -481,13 +524,14 @@ func (f *FuelRequests) cancel(c *gin.Context) {
 	ctx := c.Request.Context()
 	user := currentUser(c, f.Repo)
 
-	var blocked string
+	var blocked, previous string
 	updated, err := f.Repo.FuelRequests.Update(ctx, id, func(r *models.FuelRequest) {
 		// Fulfilled requests are terminal — a fuel_record already exists.
 		if r.Status == "fulfilled" || r.Status == "cancelled" {
 			blocked = r.Status
 			return
 		}
+		previous = r.Status
 		r.Status = "cancelled"
 	})
 	if err != nil {
@@ -502,6 +546,12 @@ func (f *FuelRequests) cancel(c *gin.Context) {
 		return
 	}
 	f.Repo.LogBest(ctx, "cancel", "fuel_request", id, "", user)
+	// Only an approved request reached procurement (the approval event is
+	// what imports it), so only that cancellation has a requisition — and
+	// possibly a budget reservation — to withdraw.
+	if previous == "approved" {
+		f.emitCancelled(ctx, updated, user)
+	}
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -543,10 +593,6 @@ func (f *FuelRequests) fulfill(c *gin.Context) {
 		})
 		return
 	}
-	if !f.commitmentAuthorized(c, req.ID) {
-		return
-	}
-
 	// Body is optional — a fulfilment with no overrides uses the planned values.
 	var body fuelFulfillBody
 	_ = c.ShouldBindJSON(&body)
@@ -567,6 +613,13 @@ func (f *FuelRequests) fulfill(c *gin.Context) {
 	if date == "" {
 		date = time.Now().UTC().Format("2006-01-02")
 	}
+	if err := fulfilmentWithinApproval(req, litres, litres*unitPrice, f.cfg.FuelFulfilTolerancePct); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	if !f.commitmentAuthorized(c, req) {
+		return
+	}
 
 	rec := models.FuelRecord{
 		VehicleID: req.VehicleID,
@@ -580,7 +633,10 @@ func (f *FuelRequests) fulfill(c *gin.Context) {
 		Odo:       body.Odo,
 		Notes:     "Fulfils fuel request " + id,
 	}
-	created, err := f.records.CreateRecord(c, &rec)
+	created, err := f.records.CreateRecord(c, &rec, events.FuelRecordedOrigin{
+		FuelRequestID: req.ID,
+		Dept:          req.RequesterDept,
+	})
 	if err != nil {
 		respondMutationError(c, err)
 		return
@@ -628,5 +684,20 @@ func (f *FuelRequests) emitApproved(ctx context.Context, req models.FuelRequest,
 		// back to the vehicle request / journey plan it was raised against.
 		"serviceRequestId": req.RequestID,
 		"jmpId":            req.JmpID,
+	}), req.ID, req.ID)
+}
+
+// emitCancelled tells procurement an approved request was withdrawn, so the
+// requisition it imported is withdrawn too and any budget it reserved returns
+// to the envelope.
+func (f *FuelRequests) emitCancelled(ctx context.Context, req models.FuelRequest, user string) {
+	if f.Events == nil || !f.Events.Enabled() {
+		return
+	}
+	f.Events.PublishFleet(ctx, events.TypeFuelRequestCancelled, events.FleetEventData(map[string]string{
+		"requestId":   req.ID,
+		"vehicleId":   req.VehicleID,
+		"status":      req.Status,
+		"cancelledBy": user,
 	}), req.ID, req.ID)
 }

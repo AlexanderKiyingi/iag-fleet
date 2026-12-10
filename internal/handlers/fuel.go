@@ -91,7 +91,7 @@ func (f *FuelRecords) create(c *gin.Context) {
 		return
 	}
 	f.inner.Repo.LogBest(c.Request.Context(), "create", f.inner.Entity, created.ID, "", currentUser(c, f.inner.Repo))
-	f.publishFuel(c, created)
+	f.publishFuel(c, created, events.FuelRecordedOrigin{})
 	if _, err := jobs.ReconcileFuel(c.Request.Context(), f.inner.Repo.FuelDB(), 30, created.VehicleID); err == nil {
 		if refreshed, err := f.inner.Collection.Get(c.Request.Context(), created.ID); err == nil {
 			created = refreshed
@@ -234,7 +234,9 @@ func (f *FuelRecords) patch(c *gin.Context) {
 		return
 	}
 	f.inner.Repo.LogBest(ctx, "update", f.inner.Entity, id, "", currentUser(c, f.inner.Repo))
-	f.publishFuel(c, updated)
+	// Finance dedupes fleet.fuel.recorded on documentRef, so this republish
+	// does not re-book or re-price the payable; it carries no origin either.
+	f.publishFuel(c, updated, events.FuelRecordedOrigin{})
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -242,8 +244,10 @@ func (f *FuelRecords) patch(c *gin.Context) {
 // record created programmatically rather than from a request body — used when
 // a fuel request is fulfilled. It mirrors the POST /fuel happy path minus JSON
 // binding and the telemetry reconcile (a freshly fulfilled record has no
-// telemetry refuel event to link yet).
-func (f *FuelRecords) CreateRecord(c *gin.Context, rec *models.FuelRecord) (models.FuelRecord, error) {
+// telemetry refuel event to link yet). origin rides on fleet.fuel.recorded so
+// finance charges the requesting department and procurement can settle the
+// request's budget reservation.
+func (f *FuelRecords) CreateRecord(c *gin.Context, rec *models.FuelRecord, origin events.FuelRecordedOrigin) (models.FuelRecord, error) {
 	ctx := c.Request.Context()
 	if rec.ID == "" {
 		rec.ID = generateID(f.inner.IDPrefix)
@@ -259,11 +263,11 @@ func (f *FuelRecords) CreateRecord(c *gin.Context, rec *models.FuelRecord) (mode
 		return models.FuelRecord{}, err
 	}
 	f.inner.Repo.LogBest(ctx, "create", f.inner.Entity, created.ID, "fulfil-request", currentUser(c, f.inner.Repo))
-	f.publishFuel(c, created)
+	f.publishFuel(c, created, origin)
 	return created, nil
 }
 
-func (f *FuelRecords) publishFuel(c *gin.Context, rec models.FuelRecord) {
+func (f *FuelRecords) publishFuel(c *gin.Context, rec models.FuelRecord, origin events.FuelRecordedOrigin) {
 	if f.Events == nil || !f.Events.Enabled() || rec.Total <= 0 {
 		return
 	}
@@ -272,7 +276,7 @@ func (f *FuelRecords) publishFuel(c *gin.Context, rec models.FuelRecord) {
 	if vendor == "" {
 		vendor = "fleet-fuel"
 	}
-	f.Events.PublishFuelRecorded(c.Request.Context(), rec.ID, rec.Total, currency, vendor, rec.VehicleID, rec.Litres)
+	f.Events.PublishFuelRecorded(c.Request.Context(), rec.ID, rec.Total, currency, vendor, rec.VehicleID, rec.Litres, origin)
 }
 
 func envOr(key, fallback string) string {
