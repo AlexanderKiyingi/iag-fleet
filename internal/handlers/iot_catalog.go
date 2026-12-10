@@ -55,7 +55,7 @@ type CatalogEntry struct {
 	// the wrong gateway).
 	Protocol string `json:"protocol,omitempty"`
 	// Listener names which endpoint the onboarding screen should show:
-	// "sinotrack", "teltonika" (raw TCP) or "http" (the ingest relay).
+	// "sinotrack", "teltonika", "gt06", "jt808" (raw TCP) or "http" (ingest relay).
 	Listener string `json:"listener,omitempty"`
 	// AttachesToTracker marks hardware with no network identity of its own.
 	// A fuel probe is configured through its host tracker's IO mapping.
@@ -99,6 +99,108 @@ var deviceCatalog = []CatalogEntry{
 	{Type: DeviceTypeTracker, Brand: "Teltonika", Model: "FMB640", Protocol: "teltonika", Listener: "teltonika",
 		Capabilities: []string{"position", "speed", "heading", "trips", "geofence", "ignition", "io", "fuel"}},
 
+	// ── SeeWorld / GT06 ───────────────────────────────────────────────────
+	// One GT06 decoder (edge/Fleet_IoT cmd/gt06) covers the family. Models are
+	// listed exhaustively so operators never fall back to Brand Other for a
+	// known SeeWorld GPS SKU. Dash cams (V6/V7) are intentionally omitted —
+	// they are MDVR products, not this GPS TCP path.
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S06A", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence", "ignition"},
+		Note:         "2G hardwired. Dial /app/gt06 (:5023). Serial = IMEI."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S5L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence", "ignition"},
+		Note:         "4G hardwired; fuel/temp options on some firmware."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S208", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S208L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G truck tracker with remote fuel cut-off (downlink not enabled until verified)."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R11", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R12L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R16", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "Car / motorcycle form factor."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R31", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R31L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G fleet; vendor docs cite GT06N (same listener)."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R56", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "2G OBD plug-in."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R56L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G OBD plug-in."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "R58L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G OBD2."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S102A", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S03B", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S116", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S11", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "Mini magnetic / hidden form factor."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S11L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S21L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G wireless asset."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S22", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S106L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "S708L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "W15", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "2G wireless magnetic asset."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "W15L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "W18L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G wireless magnetic."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "W21L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "Ultra-thin long-standby asset tracker."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "V5 PRO", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "D10", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "D11", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "D11L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "D20", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "D21", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "D21L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "G10L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "G11L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "G21L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "G30L", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"}},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "P2", Protocol: "gt06", Listener: "gt06",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "Pet tracker; GT06 family unless a unit observes otherwise."},
+
+	// ── SeeWorld / JT808 ──────────────────────────────────────────────────
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "P5", Protocol: "jt808", Listener: "jt808",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "4G pet GPS. Dial /app/jt808 (:5015). Serial = JT808 terminal phone/IMEI digits."},
+	{Type: DeviceTypeTracker, Brand: "SeeWorld", Model: "W20L", Protocol: "jt808", Listener: "jt808",
+		Capabilities: []string{"position", "speed", "heading", "trips", "geofence"},
+		Note:         "Solar satellite asset tracker — JT808 listener."},
+
 	// ── HTTP relay ───────────────────────────────────────────────────────
 	// Anything that can POST JSON: a phone, a third-party platform's webhook,
 	// a script. Authenticated by the device's own API key.
@@ -123,10 +225,35 @@ var deviceCatalog = []CatalogEntry{
 		Note:         "Resistive/voltage sender. Reports millivolts; calibrate scale and offset in the vehicle."},
 }
 
+// normalizeCatalogModel strips a redundant brand prefix from a model string.
+//
+// Operators (and some UIs) paste "SeeWorld D11" or "SeeWorld-D11" into the
+// model field after already selecting brand SeeWorld. The catalogue key is
+// just "D11", so without this the create fails even though the hardware is
+// supported. Returns the trimmed model when there is no prefix to strip.
+func normalizeCatalogModel(brand, model string) string {
+	brand, model = strings.TrimSpace(brand), strings.TrimSpace(model)
+	if brand == "" || model == "" || strings.EqualFold(brand, BrandOther) {
+		return model
+	}
+	lowerModel, lowerBrand := strings.ToLower(model), strings.ToLower(brand)
+	if !strings.HasPrefix(lowerModel, lowerBrand) {
+		return model
+	}
+	rest := strings.TrimSpace(model[len(brand):])
+	rest = strings.TrimLeft(rest, " \t-_/")
+	if rest == "" {
+		return model
+	}
+	return rest
+}
+
 // catalogEntry finds hardware by brand and model, case-insensitively so an
-// operator's capitalisation is not a validation failure.
+// operator's capitalisation is not a validation failure. Model may include a
+// redundant brand prefix ("SeeWorld D11") — that is normalised before lookup.
 func catalogEntry(brand, model string) (CatalogEntry, bool) {
-	b, m := strings.TrimSpace(brand), strings.TrimSpace(model)
+	b := strings.TrimSpace(brand)
+	m := normalizeCatalogModel(b, model)
 	for _, e := range deviceCatalog {
 		if strings.EqualFold(e.Brand, b) && strings.EqualFold(e.Model, m) {
 			return e, true
@@ -158,7 +285,8 @@ func validateDeviceHardware(deviceType, brand, model string) error {
 		return fmt.Errorf("unknown device type %q — expected %s or %s",
 			deviceType, DeviceTypeTracker, DeviceTypeFuelSensor)
 	}
-	brand, model = strings.TrimSpace(brand), strings.TrimSpace(model)
+	brand = strings.TrimSpace(brand)
+	model = normalizeCatalogModel(brand, model)
 	if brand == "" || strings.EqualFold(brand, BrandOther) {
 		return nil
 	}

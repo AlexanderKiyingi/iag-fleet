@@ -30,7 +30,7 @@ func NewJMPs(repo *store.Repository, osrmBaseURL string) *JMPs {
 			ServerOwnedFields: map[string]string{
 				"status":         "POST /api/jmps/:id/complete, /cancel or /complete-toolbox",
 				"dispatchStatus": "POST /api/jmps/:id/approve-dispatch",
-				"mileageStatus":  "POST /api/jmps/:id/approve-mileage",
+				"mileageStatus":  "POST /api/jmps/:id/submit-mileage or /approve-mileage",
 			},
 		},
 		RoutingOSRMURL: osrmBaseURL,
@@ -57,7 +57,13 @@ func (j *JMPs) Register(rg *gin.RouterGroup, base string) {
 }
 
 func (j *JMPs) normalize(c *gin.Context, jmp *models.JMP) {
-	jmpplan.Enrich(c.Request.Context(), jmp, j.RoutingOSRMURL)
+	var vehicle *models.Vehicle
+	if jmp.VehicleID != "" {
+		if v, err := j.inner.Repo.Vehicles.Get(c.Request.Context(), jmp.VehicleID); err == nil {
+			vehicle = &v
+		}
+	}
+	jmpplan.Enrich(c.Request.Context(), jmp, j.RoutingOSRMURL, vehicle)
 }
 
 func (j *JMPs) create(c *gin.Context) {

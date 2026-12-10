@@ -100,6 +100,52 @@ type DriverSafetyScore struct {
 func (d DriverSafetyScore) GetID() string    { return d.ID }
 func (d *DriverSafetyScore) SetID(id string) { d.ID = id }
 
+// FuelCard is a fleet fuel card assigned to exactly one vehicle or driver
+// while active (migration 0065).
+type FuelCard struct {
+	ID                 string   `json:"id"                           db:"id" dbcast:"uuid"`
+	CardNumber         string   `json:"cardNumber"                   db:"card_number"`
+	Last4              string   `json:"last4,omitempty"              db:"last4"`
+	Provider           string   `json:"provider,omitempty"           db:"provider"`
+	Label              string   `json:"label,omitempty"              db:"label"`
+	Currency           string   `json:"currency,omitempty"           db:"currency"`
+	VehicleID          string   `json:"vehicleId,omitempty"          db:"vehicle_id" dbcast:"uuid"`
+	DriverID           string   `json:"driverId,omitempty"           db:"driver_id" dbcast:"uuid"`
+	DailyLimitLitres   *float64 `json:"dailyLimitLitres,omitempty"   db:"daily_limit_litres"`
+	MonthlyLimitAmount *float64 `json:"monthlyLimitAmount,omitempty" db:"monthly_limit_amount"`
+	Status             string   `json:"status"                       db:"status"`
+	ExpiresOn          string   `json:"expiresOn,omitempty"          db:"expires_on" dbcast:"date"`
+	Notes              string   `json:"notes,omitempty"              db:"notes"`
+	CreatedAt          string   `json:"createdAt" db:"created_at" dbcast:"timestamptz" dbdefault:"true"`
+	UpdatedAt          string   `json:"updatedAt" db:"updated_at" dbcast:"timestamptz" dbdefault:"true"`
+}
+
+func (f FuelCard) GetID() string    { return f.ID }
+func (f *FuelCard) SetID(id string) { f.ID = id }
+
+// FuelCardTransaction is a pump fill against a fuel card (typed or imported).
+type FuelCardTransaction struct {
+	ID                    string  `json:"id"                            db:"id" dbcast:"uuid"`
+	FuelCardID            string  `json:"fuelCardId"                    db:"fuel_card_id" dbcast:"uuid"`
+	Date                  string  `json:"date"                          db:"date" dbcast:"date"`
+	Litres                float64 `json:"litres"                        db:"litres"`
+	Amount                float64 `json:"amount"                        db:"amount"`
+	UnitPrice             float64 `json:"unitPrice,omitempty"           db:"unit_price"`
+	Station               string  `json:"station,omitempty"             db:"station"`
+	Merchant              string  `json:"merchant,omitempty"            db:"merchant"`
+	ExternalRef           string  `json:"externalRef,omitempty"         db:"external_ref"`
+	MatchStatus           string  `json:"matchStatus"                   db:"match_status"`
+	MatchedFuelRequestID  string  `json:"matchedFuelRequestId,omitempty" db:"matched_fuel_request_id" dbcast:"uuid"`
+	MatchedFuelRecordID   string  `json:"matchedFuelRecordId,omitempty"  db:"matched_fuel_record_id" dbcast:"uuid"`
+	ImportBatchID         string  `json:"importBatchId,omitempty"       db:"import_batch_id"`
+	Notes                 string  `json:"notes,omitempty"               db:"notes"`
+	CreatedAt             string  `json:"createdAt" db:"created_at" dbcast:"timestamptz" dbdefault:"true"`
+	UpdatedAt             string  `json:"updatedAt" db:"updated_at" dbcast:"timestamptz" dbdefault:"true"`
+}
+
+func (t FuelCardTransaction) GetID() string    { return t.ID }
+func (t *FuelCardTransaction) SetID(id string) { t.ID = id }
+
 // FuelCardReconciliation compares a card statement with the fuel log.
 type FuelCardReconciliation struct {
 	ID               string  `json:"id"                     db:"id" dbcast:"uuid"`
@@ -209,6 +255,29 @@ type Carrier struct {
 
 func (c Carrier) GetID() string    { return c.ID }
 func (c *Carrier) SetID(id string) { c.ID = id }
+
+// RoutePlace is a reusable JMP waypoint (migration 0060). Coordinates are
+// researched online or picked on the map and stored so the next plan can
+// reuse Malaba / ACP / a port without depending on geofence_pois.
+type RoutePlace struct {
+	ID            string  `json:"id"                        db:"id" dbcast:"uuid"`
+	Name          string  `json:"name"                      db:"name"`
+	Lat           float64 `json:"lat"                       db:"lat"`
+	Lng           float64 `json:"lng"                       db:"lng"`
+	Source        string  `json:"source"                    db:"source"`
+	OsmID         string  `json:"osmId,omitempty"           db:"osm_id"`
+	GooglePlaceID string  `json:"googlePlaceId,omitempty"   db:"google_place_id"`
+	DisplayName   string  `json:"displayName,omitempty"     db:"display_name"`
+	CountryCode   string  `json:"countryCode,omitempty"     db:"country_code"`
+	Category      string  `json:"category,omitempty"        db:"category"`
+	Status        string  `json:"status"                    db:"status"`
+	Notes         string  `json:"notes,omitempty"           db:"notes"`
+	CreatedAt     string  `json:"createdAt" db:"created_at" dbcast:"timestamptz" dbdefault:"true"`
+	UpdatedAt     string  `json:"updatedAt" db:"updated_at" dbcast:"timestamptz" dbdefault:"true"`
+}
+
+func (p RoutePlace) GetID() string    { return p.ID }
+func (p *RoutePlace) SetID(id string) { p.ID = id }
 
 // PhotoIDs is a JSONB list of DMS attachment ids.
 type PhotoIDs []string
