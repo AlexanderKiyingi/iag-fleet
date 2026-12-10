@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	platformdb "github.com/alvor-technologies/iag-platform-go/db"
+
 	"github.com/iag/fleet-tool/backend/internal/models"
 )
 
@@ -34,6 +36,9 @@ func (db FuelDB) Events() *pgxpool.Pool {
 type Repository struct {
 	pool          *pgxpool.Pool
 	telemetryPool *pgxpool.Pool
+
+	// apiAudit batches fleet_api_audit rows; see api_audit.go.
+	apiAudit *platformdb.BatchWriter
 
 	Vehicles    *Collection[models.Vehicle, *models.Vehicle]
 	Drivers     *Collection[models.Driver, *models.Driver]
@@ -91,6 +96,7 @@ type Repository struct {
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{
 		pool:        pool,
+		apiAudit:    newAPIAuditWriter(pool),
 		Vehicles:    NewCollection[models.Vehicle, *models.Vehicle](pool, "vehicles"),
 		Drivers:     NewCollection[models.Driver, *models.Driver](pool, "drivers"),
 		JMPs:        NewCollection[models.JMP, *models.JMP](pool, "jmps"),
