@@ -12,6 +12,11 @@ healthcheckTimeout = 30
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 3
 
+# Seconds Railway waits between SIGTERM and SIGKILL. On SIGTERM the API waits
+# up to 30s for in-flight requests (srv.Shutdown in main.go); Railway's default
+# gap is undocumented, so pin it above that or the drain may be cut short.
+drainingSeconds = 35
+
 # Railway probes the PORT variable (not ADDR). Keep PORT=4008 in service variables
 # or rely on Dockerfile ENV PORT=4008 so healthchecks hit the API listener.
 
