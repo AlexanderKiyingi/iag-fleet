@@ -48,6 +48,10 @@ const (
 	TypeTelemetryFuelAnomaly    = "fleet.telemetry.fuel_anomaly"
 	TypeServiceRequestAssigned  = "fleet.service_request.assigned"
 	TypeFuelRequestApproved     = "fleet.fuel.request_approved"
+	// TypeFuelRequestCancelled withdraws an approved fuel request, so
+	// procurement can withdraw the requisition it imported and release the
+	// budget it reserved for it.
+	TypeFuelRequestCancelled = "fleet.fuel.request_cancelled"
 	// Dispatch-chain approval gates (independent of one another).
 	TypeServiceRequestApproved           = "fleet.service_request.approved"
 	TypeServiceRequestAssignmentApproved = "fleet.service_request.assignment_approved"
@@ -305,23 +309,44 @@ func (b *Bus) PublishFleetAlertTo(ctx context.Context, channel, audience, recipi
 	}
 }
 
+// FuelRecordedOrigin carries what a fuel record was raised against. Both fields
+// are empty for fuel logged directly (POST /fuel) rather than by fulfilling a
+// fuel request.
+type FuelRecordedOrigin struct {
+	// FuelRequestID is the fulfilled request. Procurement uses it to find the
+	// requisition it imported and move that budget reservation to spent.
+	FuelRequestID string
+	// Dept is the department the request was raised for. Finance charges the
+	// payable to this cost centre, which is the same department procurement
+	// reserved the budget against. Empty falls back to MAINT in finance.
+	Dept string
+}
+
 // PublishFuelRecorded posts fleet.fuel.recorded on iag.fleet. The finance
 // service subscribes to iag.fleet (group iag.finance.fleet) and books the
-// AP journal entry.
-func (b *Bus) PublishFuelRecorded(ctx context.Context, recordID string, amount float64, currency, vendorRef, vehicleID string, litres float64) {
+// AP item; procurement (when its fleet bridge is on) settles the reservation
+// of the fuel request the record fulfils.
+func (b *Bus) PublishFuelRecorded(ctx context.Context, recordID string, amount float64, currency, vendorRef, vehicleID string, litres float64, origin FuelRecordedOrigin) {
 	if !b.enabled || amount <= 0 || recordID == "" {
 		return
 	}
+	data := map[string]any{
+		"amount":      fmt.Sprintf("%.2f", amount),
+		"currency":    currency,
+		"vendorRef":   vendorRef,
+		"documentRef": "fleet:" + recordID,
+		"vehicleId":   vehicleID,
+		"litres":      fmt.Sprintf("%.2f", litres),
+	}
+	if v := strings.TrimSpace(origin.FuelRequestID); v != "" {
+		data["fuelRequestId"] = v
+	}
+	if v := strings.TrimSpace(origin.Dept); v != "" {
+		data["dept"] = v
+	}
 	evt := PlatformEvent{
-		Type: TypeFinanceFuelRecorded,
-		Data: map[string]any{
-			"amount":      fmt.Sprintf("%.2f", amount),
-			"currency":    currency,
-			"vendorRef":   vendorRef,
-			"documentRef": "fleet:" + recordID,
-			"vehicleId":   vehicleID,
-			"litres":      fmt.Sprintf("%.2f", litres),
-		},
+		Type:          TypeFinanceFuelRecorded,
+		Data:          data,
 		CorrelationID: recordID,
 	}
 	if err := b.publish(ctx, evt, recordID); err != nil {
