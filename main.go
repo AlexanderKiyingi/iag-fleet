@@ -305,6 +305,11 @@ func main() {
 	} else {
 		slog.Info("graceful shutdown complete")
 	}
+	// After the server drains (no more requests to audit), before the
+	// deferred pool.Close.
+	if err := repo.CloseAudit(shutdownCtx); err != nil {
+		slog.Warn("api audit flush incomplete", "err", err)
+	}
 	cancelApp()
 }
 
