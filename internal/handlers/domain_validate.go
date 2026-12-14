@@ -32,6 +32,7 @@ var (
 	errToolboxIncomplete         = errors.New("complete the toolbox talk before activating the journey")
 	errVehicleNotFound           = errors.New("vehicle not found")
 	errVehicleInUse              = errors.New("vehicle is referenced by a live journey")
+	errVehicleHasHistory         = errors.New("vehicle has history and is referenced by other services")
 	errDriverInUse               = errors.New("driver is referenced by a live journey or vehicle")
 	errTyrePositionTaken         = errors.New("a tyre is already mounted at this position")
 	errInvalidTyre               = errors.New("invalid tyre")
@@ -371,8 +372,11 @@ func liveJMPReference(ctx context.Context, repo *store.Repository, vehicleID, dr
 	return "", false, nil
 }
 
-// validateVehicleDeletable blocks deleting a vehicle still referenced by a live
-// journey (which would dangle the reference).
+// validateVehicleDeletable allows deleting only a vehicle with no history: one
+// added by mistake. A vehicle with fuel, trips, journeys, maintenance,
+// inspections and so on is referenced by procurement, finance and DMS, and
+// deleting it also wiped that history here (local rows cascade or are
+// nulled), so it is disposed of through POST /vehicles/:id/lifecycle instead.
 func validateVehicleDeletable(ctx context.Context, repo *store.Repository, vehicleID string) error {
 	jid, ref, err := liveJMPReference(ctx, repo, vehicleID, "")
 	if err != nil {
@@ -380,6 +384,14 @@ func validateVehicleDeletable(ctx context.Context, repo *store.Repository, vehic
 	}
 	if ref {
 		return fmt.Errorf("%w (%s)", errVehicleInUse, jid)
+	}
+	history, err := repo.VehicleHistory(ctx, vehicleID)
+	if err != nil {
+		return err
+	}
+	if len(history) > 0 {
+		return fmt.Errorf("%w: it has %s. Dispose of it (POST /vehicles/%s/lifecycle) instead of deleting it",
+			errVehicleHasHistory, strings.Join(history, ", "), vehicleID)
 	}
 	return nil
 }
