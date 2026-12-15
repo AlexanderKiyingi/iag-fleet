@@ -286,7 +286,10 @@ type PhotoIDs []string
 // completes the trip; see handlers.NewTripPODResource.
 type TripPOD struct {
 	ID            string   `json:"id"                      db:"id" dbcast:"uuid"`
-	TripID        string   `json:"tripId"                  db:"trip_id" dbcast:"uuid"`
+	TripID        string   `json:"tripId,omitempty"        db:"trip_id" dbcast:"uuid"`
+	// ShipmentRef is the last-mile shipment this POD closes (0069): its
+	// reference, id or tracking code. A POD needs a trip, a shipment, or both.
+	ShipmentRef   string   `json:"shipmentRef,omitempty"   db:"shipment_ref"`
 	Reference     string   `json:"reference,omitempty"     db:"reference"`
 	Date          string   `json:"date"                    db:"date" dbcast:"date"`
 	Customer      string   `json:"customer,omitempty"      db:"customer"`
