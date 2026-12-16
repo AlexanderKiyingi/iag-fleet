@@ -29,6 +29,8 @@ var crudEntities = []string{
 	"driver_safety_score", "fuel_card_reconciliation", "service_reminder",
 	"emissions_entry", "route_eta", "carrier", "trip_pod",
 	"fuel_card", "fuel_card_transaction",
+	// The Logistics desk (0069).
+	"shipment", "named_route", "lane_rate", "record_note", "shipment_document",
 }
 
 var workflowPermissions = []PermissionDescriptor{

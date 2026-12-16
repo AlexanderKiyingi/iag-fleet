@@ -160,9 +160,11 @@ func RegisterOperationsResources(api *gin.RouterGroup, repo *store.Repository) {
 		}).Register(api, "/carriers")
 
 	RegisterFuelCardResources(api, repo)
+
+	RegisterLogisticsResources(api, repo)
 }
 
-// NewTripPODResource is proof of delivery (0058). A POD needs a trip and a
+// NewTripPODResource is proof of delivery (0058, 0069). A POD needs a trip or a shipment, and a
 // receiver; recording one is what moves the trip to completed, so the
 // transition happens here rather than being a separate PATCH the client
 // might forget.
@@ -172,14 +174,20 @@ func NewTripPODResource(repo *store.Repository) *Resource[models.TripPOD, *model
 		Entity: "trip_pod", IDPrefix: "POD",
 	}
 	hook := func(c *gin.Context, p *models.TripPOD) error {
-		if strings.TrimSpace(p.TripID) == "" {
-			return fmt.Errorf("tripId is required — a proof of delivery belongs to a trip")
+		p.TripID = strings.TrimSpace(p.TripID)
+		p.ShipmentRef = strings.TrimSpace(p.ShipmentRef)
+		// A POD is evidence for a Fleet trip, a last-mile shipment (0069), or
+		// both: a carrier's delivery has no Fleet trip.
+		if p.TripID == "" && p.ShipmentRef == "" {
+			return fmt.Errorf("tripId or shipmentRef is required — a proof of delivery belongs to a trip or a shipment")
 		}
 		if strings.TrimSpace(p.ReceivedBy) == "" {
 			return fmt.Errorf("receivedBy is required")
 		}
-		if _, err := repo.Trips.Get(c.Request.Context(), p.TripID); err != nil {
-			return fmt.Errorf("trip %s not found", p.TripID)
+		if p.TripID != "" {
+			if _, err := repo.Trips.Get(c.Request.Context(), p.TripID); err != nil {
+				return fmt.Errorf("trip %s not found", p.TripID)
+			}
 		}
 		if p.Condition == "" {
 			p.Condition = "good"
@@ -190,7 +198,12 @@ func NewTripPODResource(repo *store.Repository) *Resource[models.TripPOD, *model
 		return nil
 	}
 	r.BeforeCreate, r.BeforeUpdate = hook, hook
+	// Only a POD that confirms delivery completes its trip: a draft or a
+	// disputed POD is not the end of the run.
 	r.AfterCreate = func(ctx context.Context, p models.TripPOD) {
+		if p.TripID == "" || !strings.EqualFold(p.Status, "delivered") {
+			return
+		}
 		_, _ = repo.Trips.Update(ctx, p.TripID, func(t *models.Trip) {
 			if t.Status != "cancelled" {
 				t.Status = "completed"

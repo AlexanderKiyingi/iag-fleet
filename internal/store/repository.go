@@ -77,6 +77,11 @@ type Repository struct {
 	EmissionsEntries        *Collection[models.EmissionsEntry, *models.EmissionsEntry]
 	RouteETAs               *Collection[models.RouteETA, *models.RouteETA]
 	Carriers                *Collection[models.Carrier, *models.Carrier]
+	Shipments               *Collection[models.Shipment, *models.Shipment]
+	NamedRoutes             *Collection[models.NamedRoute, *models.NamedRoute]
+	LaneRates               *Collection[models.LaneRate, *models.LaneRate]
+	RecordNotes             *Collection[models.RecordNote, *models.RecordNote]
+	ShipmentDocuments       *Collection[models.ShipmentDocument, *models.ShipmentDocument]
 	TripPODs                *Collection[models.TripPOD, *models.TripPOD]
 	RoutePlaces             *Collection[models.RoutePlace, *models.RoutePlace]
 	FuelCards               *Collection[models.FuelCard, *models.FuelCard]
@@ -131,6 +136,11 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 		EmissionsEntries:        NewCollection[models.EmissionsEntry, *models.EmissionsEntry](pool, "emissions_entries"),
 		RouteETAs:               NewCollection[models.RouteETA, *models.RouteETA](pool, "route_etas"),
 		Carriers:                NewCollection[models.Carrier, *models.Carrier](pool, "carriers"),
+		Shipments:               NewCollection[models.Shipment, *models.Shipment](pool, "shipments"),
+		NamedRoutes:             NewCollection[models.NamedRoute, *models.NamedRoute](pool, "named_routes"),
+		LaneRates:               NewCollection[models.LaneRate, *models.LaneRate](pool, "lane_rates"),
+		RecordNotes:             NewCollection[models.RecordNote, *models.RecordNote](pool, "record_notes"),
+		ShipmentDocuments:       NewCollection[models.ShipmentDocument, *models.ShipmentDocument](pool, "shipment_documents"),
 		TripPODs:                NewCollection[models.TripPOD, *models.TripPOD](pool, "trip_pods"),
 		RoutePlaces:             NewCollection[models.RoutePlace, *models.RoutePlace](pool, "route_places"),
 		FuelCards:               NewCollection[models.FuelCard, *models.FuelCard](pool, "fuel_cards"),
@@ -434,6 +444,11 @@ func (r *Repository) SchemaSpecs() []ColumnSpec {
 		r.EmissionsEntries.Spec(),
 		r.RouteETAs.Spec(),
 		r.Carriers.Spec(),
+		r.Shipments.Spec(),
+		r.NamedRoutes.Spec(),
+		r.LaneRates.Spec(),
+		r.RecordNotes.Spec(),
+		r.ShipmentDocuments.Spec(),
 		r.TripPODs.Spec(),
 		r.RoutePlaces.Spec(),
 		r.FuelCards.Spec(),
