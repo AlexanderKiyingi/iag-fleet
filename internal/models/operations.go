@@ -235,27 +235,6 @@ type RouteETA struct {
 func (r RouteETA) GetID() string    { return r.ID }
 func (r *RouteETA) SetID(id string) { r.ID = id }
 
-// Carrier is a third-party transporter — reference data the Logistics app's
-// shipment form picks from. Cargo already carries a free-text `transporter`;
-// this is the master that text should come from.
-type Carrier struct {
-	ID            string `json:"id"                      db:"id" dbcast:"uuid"`
-	Name          string `json:"name"                    db:"name"`
-	Code          string `json:"code,omitempty"          db:"code"`
-	Phone         string `json:"phone,omitempty"         db:"phone"`
-	Email         string `json:"email,omitempty"         db:"email"`
-	ContactPerson string `json:"contactPerson,omitempty" db:"contact_person"`
-	Address       string `json:"address,omitempty"       db:"address"`
-	Type          string `json:"type,omitempty"          db:"type"`
-	Status        string `json:"status"                  db:"status"`
-	Notes         string `json:"notes,omitempty"         db:"notes"`
-	CreatedAt     string `json:"createdAt" db:"created_at" dbcast:"timestamptz" dbdefault:"true"`
-	UpdatedAt     string `json:"updatedAt" db:"updated_at" dbcast:"timestamptz" dbdefault:"true"`
-}
-
-func (c Carrier) GetID() string    { return c.ID }
-func (c *Carrier) SetID(id string) { c.ID = id }
-
 // RoutePlace is a reusable JMP waypoint (migration 0060). Coordinates are
 // researched online or picked on the map and stored so the next plan can
 // reuse Malaba / ACP / a port without depending on geofence_pois.
