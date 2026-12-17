@@ -54,7 +54,7 @@ func TestSchemaSpecsCoverEveryCollection(t *testing.T) {
 	want := []string{
 		"vehicles", "drivers", "jmps", "cargo", "cargo_docs",
 		"fuel_records", "fuel_requests", "maintenance_items",
-		"parts", "tyres", "trips", "safety_events", "compliance_items",
+		"parts", "tyres", "trips", "vehicle_pools", "vehicle_pool_members", "safety_events", "compliance_items",
 		"service_requests", "task_items", "deployment_days",
 		"vehicle_categories", "permit_classes", "permit_authorisations",
 		"inspection_templates", "vehicle_inspections", "pm_schedules",

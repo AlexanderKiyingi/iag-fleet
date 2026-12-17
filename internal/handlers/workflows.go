@@ -985,10 +985,25 @@ func (w *Workflows) deployRequest(c *gin.Context) {
 		}
 	}
 
+	// Releasing the vehicle books it: Fleet creates the trip the request asked
+	// for (0073), so the asking app's shipments or van load can link to it and
+	// the trip shows on the vehicle's and driver's pages. Not re-checked
+	// against availability: assigning the vehicle was Fleet's decision.
+	tripID := req.TripID
+	if tripID == "" {
+		trip, tErr := w.Repo.Trips.Add(ctx, tripForRequest(req))
+		if tErr != nil {
+			respondError(c, tErr)
+			return
+		}
+		tripID = trip.ID
+	}
+
 	updated, err := w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
 		r.DeployedBy = user
 		r.DeployedAt = nowISO()
 		r.DeploymentEntryID = entryID
+		r.TripID = tripID
 	})
 	if err != nil {
 		respondError(c, err)
@@ -998,8 +1013,39 @@ func (w *Workflows) deployRequest(c *gin.Context) {
 	w.emitFleet(ctx, events.TypeServiceRequestDeployed, map[string]string{
 		"requestId": id, "vehicleId": req.AssignedVehicleID,
 		"driverId": req.AssignedDriverID, "deploymentEntryId": entryID, "deployedBy": user,
+		"tripId": tripID, "sourceApp": req.SourceApp, "sourceRef": req.SourceRef,
 	}, id)
 	c.JSON(http.StatusOK, updated)
+}
+
+// tripForRequest is the trip a released vehicle request books: its vehicle,
+// driver, first day, places, kind and department.
+func tripForRequest(req models.ServiceRequest) models.Trip {
+	date := firstDate(req.StartDate)
+	if date == "" {
+		date = time.Now().UTC().Format(dateLayout)
+	}
+	kind := req.TripKind
+	if kind == "" {
+		kind = "other"
+	}
+	notes := ""
+	if req.SourceRef != "" {
+		notes = "Vehicle request from " + req.SourceApp + ": " + req.SourceRef
+	}
+	return models.Trip{
+		ID:            generateID("TRP"),
+		VehicleID:     req.AssignedVehicleID,
+		DriverID:      req.AssignedDriverID,
+		Date:          date,
+		StartLocation: req.FromLocation,
+		EndLocation:   req.Destination,
+		Status:        "planned",
+		Kind:          kind,
+		Purpose:       req.Purpose,
+		Department:    req.RequesterDept,
+		Notes:         notes,
+	}
 }
 
 // ensureTodayDeployment returns today's deployment day, creating an empty one

@@ -31,9 +31,15 @@ var crudEntities = []string{
 	"fuel_card", "fuel_card_transaction",
 	// The Logistics desk (0069).
 	"shipment", "named_route", "lane_rate", "record_note", "shipment_document",
+	// Vehicle pools (0073): which team may use which vehicle, when.
+	"vehicle_pool", "vehicle_pool_member",
 }
 
 var workflowPermissions = []PermissionDescriptor{
+	// Vehicle availability (0073): every app's vehicle picker reads it; only
+	// Fleet planners may book a vehicle that is not free, with a note.
+	{Name: "fleet.view_vehicle_availability", Description: "See which vehicles are free, and why not"},
+	{Name: "fleet.override_vehicle_availability", Description: "Book a vehicle that is not free (in the workshop or in another team's pool), with a note"},
 	{Name: "fleet.approve_mileage_jmp", Description: "Approve JMP mileage claims"},
 	{Name: "fleet.approve_fuel_request", Description: "Approve or reject fuel requests"},
 	{Name: "fleet.approve_service_request", Description: "Approve or reject service requests"},

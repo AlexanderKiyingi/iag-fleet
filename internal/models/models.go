@@ -513,6 +513,12 @@ type Trip struct {
 	SalesOrderRef string `json:"salesOrderRef,omitempty" db:"sales_order_ref"`
 	// Planned / executed stops for the run (0067). JSONB via TripStops.
 	Stops TripStops `json:"stops,omitempty" db:"stops" dbdefault:"true"`
+	// The pool the vehicle was taken from (0073), when a team booked it from
+	// its pool. Empty for Fleet's own trips and for granted requests.
+	PoolID string `json:"poolId,omitempty" db:"pool_id" dbcast:"uuid"`
+	// Why a Fleet planner booked a vehicle that was not free (0073). Only
+	// someone with override_vehicle_availability may set it.
+	AvailabilityOverride string `json:"availabilityOverride,omitempty" db:"availability_override"`
 	// Record timestamps (0050). Written by the touch_row trigger, which fires
 	// after the statement's SET list and therefore wins over whatever the
 	// reflective UPDATE binds — created_at is immutable, updated_at always
@@ -644,6 +650,17 @@ type ServiceRequest struct {
 	DeployedBy           string `json:"deployedBy,omitempty"           db:"deployed_by"`
 	DeployedAt           string `json:"deployedAt,omitempty"           db:"deployed_at" dbcast:"timestamptz"`
 	DeploymentEntryID    string `json:"deploymentEntryId,omitempty"    db:"deployment_entry_id" dbcast:"uuid"`
+	// Where the request came from and what it is for (0073). SourceApp is
+	// empty for a request raised in Fleet itself; SourceRef is the asking
+	// record's number (SHP-…, a van load's number). TripID is the trip Fleet
+	// created when it released the vehicle.
+	SourceApp    string   `json:"sourceApp,omitempty"    db:"source_app"`
+	SourceRef    string   `json:"sourceRef,omitempty"    db:"source_ref"`
+	TripKind     string   `json:"tripKind,omitempty"     db:"trip_kind"`
+	FromLocation string   `json:"fromLocation,omitempty" db:"from_location"`
+	WeightKg     *float64 `json:"weightKg,omitempty"     db:"weight_kg"`
+	Packages     string   `json:"packages,omitempty"     db:"packages"`
+	TripID       string   `json:"tripId,omitempty"       db:"trip_id" dbcast:"uuid"`
 	// Record timestamps (0050). Written by the touch_row trigger, which fires
 	// after the statement's SET list and therefore wins over whatever the
 	// reflective UPDATE binds — created_at is immutable, updated_at always
