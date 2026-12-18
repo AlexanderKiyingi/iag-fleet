@@ -89,6 +89,10 @@ func (f *FuelRequests) Register(rg *gin.RouterGroup) {
 	// its assignment. Mounted on the parent group alongside the other
 	// /requests/:id/* dispatch-chain workflows (assign, create-jmp, deploy).
 	rg.POST("/requests/:id/request-fuel", add, f.createFromRequest)
+
+	// History back-fill for procurement: resend every past fuel request in its
+	// final state. Admin-only, like the other bulk data routes.
+	rg.POST("/admin/fuel-requests/republish", auth.RequirePerm("export_data"), f.republishHistory)
 }
 
 // procurementAuthorizedStatuses are the terminals of procurement's requisition
