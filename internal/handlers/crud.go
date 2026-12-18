@@ -864,7 +864,7 @@ func respondMutationError(c *gin.Context, err error) {
 		errors.Is(err, errDriverAlreadyOnVehicle) || errors.Is(err, errVehicleNotDispatchable) ||
 		errors.Is(err, errToolboxIncomplete) || errors.Is(err, errVehicleInUse) || errors.Is(err, errVehicleHasHistory) ||
 		errors.Is(err, errDriverInUse) || errors.Is(err, errTyrePositionTaken) ||
-		errors.Is(err, errVehicleUnavailable) {
+		errors.Is(err, errVehicleUnavailable) || errors.Is(err, errRequestWithdrawn) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}

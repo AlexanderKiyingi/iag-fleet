@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/gin-gonic/gin"
 
@@ -31,6 +33,14 @@ func NewRequestResource(repo *store.Repository, ev *events.Bus) *Resource[models
 		if err := validateRequestSource(item); err != nil {
 			return err
 		}
+		// Who sent it is who may withdraw it (0074): taken from the sign-in,
+		// not from the body, whenever the sign-in names someone.
+		if name := senderName(c); name != "" {
+			item.CreatedBy = name
+		}
+		if item.Status == requestWithdrawn {
+			return fmt.Errorf("%w: a request is withdrawn with POST /requests/:id/withdraw", errInvalidRequestSrc)
+		}
 		return validateRequestAssignment(c.Request.Context(), repo, item)
 	}
 	r.BeforeUpdate = func(c *gin.Context, merged *models.ServiceRequest) error {
@@ -39,6 +49,14 @@ func NewRequestResource(repo *store.Repository, ev *events.Bus) *Resource[models
 		}
 		ctx := c.Request.Context()
 		if existing, err := repo.Requests.Get(ctx, merged.ID); err == nil {
+			// A withdrawn request stays withdrawn, and only the withdraw
+			// route withdraws one (0074).
+			if existing.Status == requestWithdrawn && merged.Status != requestWithdrawn {
+				return fmt.Errorf("%w: this request was withdrawn by the person who sent it", errRequestWithdrawn)
+			}
+			if merged.Status == requestWithdrawn && existing.Status != requestWithdrawn {
+				return fmt.Errorf("%w: a request is withdrawn with POST /requests/:id/withdraw", errInvalidRequestSrc)
+			}
 			// Stamp the approver the first time the request reaches "approved".
 			if merged.Status == "approved" && existing.Status != "approved" {
 				merged.ApprovedBy = currentUser(c, repo)
@@ -118,3 +136,6 @@ func taskStateForRequestStatus(status string) (state, completedAt string) {
 		return "", ""
 	}
 }
+
+// errRequestWithdrawn: a change to a request its sender withdrew (0074).
+var errRequestWithdrawn = errors.New("request withdrawn")

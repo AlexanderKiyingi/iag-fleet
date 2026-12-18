@@ -59,13 +59,15 @@ func (w *Workflows) Register(rg *gin.RouterGroup) {
 	rg.POST("/cargo/:id/complete", auth.RequirePerm("advance_stage_cargo"), w.cargoComplete)
 
 	// Requests
-	rg.POST("/requests/:id/assign", auth.RequirePerm("assign_request"), w.assignRequest)
-	rg.POST("/requests/:id/advance", auth.RequirePerm("change_service_request"), w.requestAdvance)
+	rg.POST("/requests/:id/assign", auth.RequirePerm("assign_request"), w.notWithdrawn, w.assignRequest)
+	rg.POST("/requests/:id/advance", auth.RequirePerm("change_service_request"), w.notWithdrawn, w.requestAdvance)
+	// The person who asked withdraws (0074); Fleet's request managers may too.
+	rg.POST("/requests/:id/withdraw", auth.RequireAnyPerm("add_service_request", "change_service_request"), w.withdrawRequest)
 	rg.POST("/requests/:id/create-jmp", auth.RequirePerm("add_jmp"), w.requestCreateJMP)
 	// Dispatch-chain approval gates (independent; each its own role).
-	rg.POST("/requests/:id/approve", auth.RequirePerm("approve_service_request"), w.approveRequest)
-	rg.POST("/requests/:id/approve-assignment", auth.RequirePerm("approve_assignment"), w.approveAssignment)
-	rg.POST("/requests/:id/deploy", auth.RequirePerm("approve_deployment"), w.deployRequest)
+	rg.POST("/requests/:id/approve", auth.RequirePerm("approve_service_request"), w.notWithdrawn, w.approveRequest)
+	rg.POST("/requests/:id/approve-assignment", auth.RequirePerm("approve_assignment"), w.notWithdrawn, w.approveAssignment)
+	rg.POST("/requests/:id/deploy", auth.RequirePerm("approve_deployment"), w.notWithdrawn, w.deployRequest)
 
 	// Tasks
 	rg.POST("/tasks/:id/complete", auth.RequirePerm("complete_task"), w.completeTask)
@@ -990,21 +992,42 @@ func (w *Workflows) deployRequest(c *gin.Context) {
 	// the trip shows on the vehicle's and driver's pages. Not re-checked
 	// against availability: assigning the vehicle was Fleet's decision.
 	tripID := req.TripID
+	bookedTrip := ""
 	if tripID == "" {
 		trip, tErr := w.Repo.Trips.Add(ctx, tripForRequest(req))
 		if tErr != nil {
 			respondError(c, tErr)
 			return
 		}
-		tripID = trip.ID
+		tripID, bookedTrip = trip.ID, trip.ID
 	}
 
+	// Checked again on the locked row: the sender may have withdrawn the
+	// request (0074), or another release landed, since the read above.
+	lost := ""
 	updated, err := w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
+		switch {
+		case r.Status == requestWithdrawn:
+			lost = "this request was withdrawn by the person who sent it"
+			return
+		case r.DeployedAt != "":
+			lost = "request already deployed"
+			return
+		}
 		r.DeployedBy = user
 		r.DeployedAt = nowISO()
 		r.DeploymentEntryID = entryID
 		r.TripID = tripID
 	})
+	if err == nil && lost != "" {
+		if bookedTrip != "" {
+			if _, cErr := w.Repo.Trips.Update(ctx, bookedTrip, func(t *models.Trip) { t.Status = "cancelled" }); cErr != nil {
+				slog.Warn("deploy: could not cancel the trip booked for a request that was withdrawn", "request", id, "err", cErr)
+			}
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": lost})
+		return
+	}
 	if err != nil {
 		respondError(c, err)
 		return

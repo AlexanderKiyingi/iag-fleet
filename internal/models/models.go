@@ -661,6 +661,10 @@ type ServiceRequest struct {
 	WeightKg     *float64 `json:"weightKg,omitempty"     db:"weight_kg"`
 	Packages     string   `json:"packages,omitempty"     db:"packages"`
 	TripID       string   `json:"tripId,omitempty"       db:"trip_id" dbcast:"uuid"`
+	// Withdrawn by the person who asked (0074), before Fleet released it.
+	WithdrawnAt    string `json:"withdrawnAt,omitempty"    db:"withdrawn_at" dbcast:"timestamptz"`
+	WithdrawnBy    string `json:"withdrawnBy,omitempty"    db:"withdrawn_by"`
+	WithdrawReason string `json:"withdrawReason,omitempty" db:"withdraw_reason"`
 	// Record timestamps (0050). Written by the touch_row trigger, which fires
 	// after the statement's SET list and therefore wins over whatever the
 	// reflective UPDATE binds — created_at is immutable, updated_at always

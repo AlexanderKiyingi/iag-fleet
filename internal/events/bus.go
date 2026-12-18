@@ -53,6 +53,7 @@ const (
 	TypeServiceRequestAssignmentApproved = "fleet.service_request.assignment_approved"
 	TypeJMPDispatchApproved              = "fleet.jmp.dispatch_approved"
 	TypeServiceRequestDeployed           = "fleet.service_request.deployed"
+	TypeServiceRequestWithdrawn          = "fleet.service_request.withdrawn"
 )
 
 type outboxEnqueuer interface {
