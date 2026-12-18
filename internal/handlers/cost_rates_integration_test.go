@@ -104,18 +104,28 @@ func TestIntegration_VehicleCostRatesAndUseReport(t *testing.T) {
 		t.Errorf("report without the rate permission: %d, want 403", w.Code)
 	}
 
+	distPool := models.VehiclePool{ID: uuid.NewString(), Name: "Distribution vans", Team: "distribution", StartsOn: "2026-11-01", Status: "open"}
+	if _, err := repo.VehiclePools.Add(ctx, distPool); err != nil {
+		t.Fatalf("seed pool: %v", err)
+	}
+	poolTrip := ""
 	trip := func(vehicleID, date, dept, status string, km float64) {
 		_, err := repo.Trips.Add(ctx, models.Trip{ID: uuid.NewString(), DriverID: d.ID, VehicleID: vehicleID, Date: date,
-			StartLocation: "Kampala", EndLocation: "Jinja", DistanceKm: km, Status: status, Department: dept, Kind: "goods"})
+			StartLocation: "Kampala", EndLocation: "Jinja", DistanceKm: km, Status: status, Department: dept, Kind: "goods",
+			PoolID: poolTrip})
 		if err != nil {
 			t.Fatalf("seed trip: %v", err)
 		}
 	}
 	trip(truck, "2026-12-05", "Production", "completed", 100) // 100 x 3000 = 300,000
 	trip(van, "2026-12-06", "Production", "completed", 50)    // 50 x 1000 + 20,000 = 70,000
+	trip(van, "2026-12-06", "Production", "completed", 20)    // same van, same day: 20,000 for km, no second day
 	trip(van, "2026-12-07", "", "completed", 10)              // 10,000 + 20,000 = 30,000, Not set
 	trip(van, "2026-12-08", "Production", "cancelled", 999)   // not charged
 	trip(van, "2026-10-08", "Production", "completed", 5)     // outside the window
+	poolTrip = distPool.ID
+	trip(van, "2026-12-09", "", "completed", 1) // booked from Distribution's pool, no department: 1,000 + 20,000
+	poolTrip = ""
 
 	report := func(from, to string) map[string]any {
 		w := do(admin, http.MethodGet, "/api/reports/vehicle-use-by-department?from="+from+"&to="+to, nil)
@@ -128,18 +138,22 @@ func TestIntegration_VehicleCostRatesAndUseReport(t *testing.T) {
 	}
 	out := report("2026-12-01", "2026-12-31")
 	rows := out["rows"].([]any)
-	if len(rows) != 2 {
+	if len(rows) != 3 {
 		t.Fatalf("rows = %v", rows)
 	}
-	first, last := rows[0].(map[string]any), rows[1].(map[string]any)
-	if first["department"] != "Production" || first["trips"].(float64) != 2 || math.Abs(first["cost"].(float64)-370000) > 0.01 {
+	dist, first, last := rows[0].(map[string]any), rows[1].(map[string]any), rows[2].(map[string]any)
+	if dist["department"] != "Distribution" || math.Abs(dist["cost"].(float64)-21000) > 0.01 {
+		t.Errorf("pool trip row = %v", dist)
+	}
+	if first["department"] != "Production" || first["trips"].(float64) != 3 || first["days"].(float64) != 2 ||
+		math.Abs(first["cost"].(float64)-390000) > 0.01 {
 		t.Errorf("Production row = %v", first)
 	}
 	if last["department"] != "Not set" || math.Abs(last["cost"].(float64)-30000) > 0.01 {
 		t.Errorf("Not set row = %v", last)
 	}
 	totals := out["totals"].([]any)
-	if len(totals) != 1 || math.Abs(totals[0].(map[string]any)["cost"].(float64)-400000) > 0.01 {
+	if len(totals) != 1 || math.Abs(totals[0].(map[string]any)["cost"].(float64)-441000) > 0.01 {
 		t.Errorf("totals = %v", totals)
 	}
 
@@ -147,7 +161,7 @@ func TestIntegration_VehicleCostRatesAndUseReport(t *testing.T) {
 	if w := do(admin, http.MethodPatch, "/api/vehicle-cost-rates/"+truckRate.ID, map[string]any{"status": "closed"}); w.Code != http.StatusOK {
 		t.Fatalf("close rate: %d %s", w.Code, w.Body.String())
 	}
-	if got := report("2026-12-01", "2026-12-31")["totals"].([]any); math.Abs(got[0].(map[string]any)["cost"].(float64)-400000) > 0.01 {
+	if got := report("2026-12-01", "2026-12-31")["totals"].([]any); math.Abs(got[0].(map[string]any)["cost"].(float64)-441000) > 0.01 {
 		t.Errorf("after closing, totals = %v", got)
 	}
 
