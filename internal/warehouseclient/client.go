@@ -147,11 +147,16 @@ func (c *Client) OnHandTotal(ctx context.Context, itemID string) (float64, error
 
 // IssueLine is one line of a stock issue. ItemID is the warehouse item UUID;
 // BinCode may be empty to let warehouse auto-select an available bin.
+// Department is whose stock the line draws (that department's stock, then
+// General): an HR department name, "General", or empty for the item's own
+// department. It is not the issue's Department, which says who took it.
+// Warehouse builds without per-department stock ignore it.
 type IssueLine struct {
-	ItemID  string  `json:"item_id"`
-	Qty     float64 `json:"qty"`
-	UOM     string  `json:"uom,omitempty"`
-	BinCode string  `json:"bin_code,omitempty"`
+	ItemID     string  `json:"item_id"`
+	Qty        float64 `json:"qty"`
+	UOM        string  `json:"uom,omitempty"`
+	BinCode    string  `json:"bin_code,omitempty"`
+	Department string  `json:"department,omitempty"`
 }
 
 // IssueRequest is the body for POST /issues/for-department (create + post in a

@@ -1859,7 +1859,11 @@ func (w *Workflows) issuePartsToWarehouse(ctx context.Context, c *gin.Context, t
 			}
 			itemID = item.ID
 		}
-		issueLines = append(issueLines, warehouseclient.IssueLine{ItemID: itemID, Qty: ln.Qty})
+		issueLines = append(issueLines, warehouseclient.IssueLine{
+			ItemID:     itemID,
+			Qty:        ln.Qty,
+			Department: w.Config.WarehouseStockDepartment,
+		})
 	}
 
 	if len(issueLines) == 0 {
