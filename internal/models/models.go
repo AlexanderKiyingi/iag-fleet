@@ -314,7 +314,11 @@ type AnomalyHistoryEvent struct {
 type AnomalyHistory []AnomalyHistoryEvent
 
 type FuelRecord struct {
-	ID             string         `json:"id"                       db:"id" dbcast:"uuid"`
+	ID string `json:"id" db:"id" dbcast:"uuid"`
+	// FillNo is the readable number people quote, FL-2026-000001 (0071).
+	// Minted by a database trigger on insert and kept on every update, so a
+	// value sent by a client is ignored in both directions.
+	FillNo         string         `json:"fillNo,omitempty"         db:"fill_no"`
 	VehicleID      string         `json:"vehicleId"                db:"vehicle_id" dbcast:"uuid"`
 	DriverID       string         `json:"driverId,omitempty"       db:"driver_id" dbcast:"uuid"`
 	Date           string         `json:"date"                     db:"date"   dbcast:"date"`
@@ -371,7 +375,10 @@ type StatusHistoryEvent struct {
 type StatusHistory []StatusHistoryEvent
 
 type MaintenanceItem struct {
-	ID             string               `json:"id"                  db:"id" dbcast:"uuid"`
+	ID string `json:"id" db:"id" dbcast:"uuid"`
+	// WorkOrderNo is the readable number people quote, VWO-2026-000001
+	// (0071). Minted by a database trigger on insert and kept on every update.
+	WorkOrderNo    string               `json:"workOrderNo,omitempty" db:"work_order_no"`
 	VehicleID      string               `json:"vehicleId"           db:"vehicle_id" dbcast:"uuid"`
 	Date           string               `json:"date"                db:"date"     dbcast:"date"`
 	Type           string               `json:"type"                db:"type"`
@@ -479,7 +486,11 @@ func (t Tyre) GetID() string    { return t.ID }
 func (t *Tyre) SetID(id string) { t.ID = id }
 
 type Trip struct {
-	ID            string   `json:"id"                  db:"id" dbcast:"uuid"`
+	ID string `json:"id" db:"id" dbcast:"uuid"`
+	// TripNo is the readable number people quote, TRP-2026-000001 (0071).
+	// Minted by a database trigger on insert and kept on every update, so a
+	// value sent by a client is ignored in both directions.
+	TripNo        string   `json:"tripNo,omitempty"    db:"trip_no"`
 	DriverID      string   `json:"driverId"            db:"driver_id" dbcast:"uuid"`
 	VehicleID     string   `json:"vehicleId"           db:"vehicle_id" dbcast:"uuid"`
 	Date          string   `json:"date"                db:"date"   dbcast:"date"`
@@ -683,7 +694,11 @@ func (s *ServiceRequest) SetID(id string) { s.ID = id }
 // On fulfilment the request spawns a FuelRecord (FuelRecordID links the two)
 // and the existing fleet.fuel.recorded finance event fires from that record.
 type FuelRequest struct {
-	ID              string  `json:"id"                       db:"id" dbcast:"uuid"`
+	ID string `json:"id" db:"id" dbcast:"uuid"`
+	// RequestNo is the readable number people quote, FR-2026-000001 (0071).
+	// Minted by a database trigger on insert and kept on every update. Not to
+	// be confused with RequestID below, the linked service request.
+	RequestNo       string  `json:"requestNo,omitempty"      db:"request_no"`
 	VehicleID       string  `json:"vehicleId"                db:"vehicle_id" dbcast:"uuid"`
 	DriverID        string  `json:"driverId,omitempty"       db:"driver_id" dbcast:"uuid"`
 	RequesterName   string  `json:"requesterName"            db:"requester_name"`
