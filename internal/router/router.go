@@ -204,9 +204,12 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 		// unset reference is now NULL and Postgres refuses the insert. Without
 		// this the caller gets a raw null-violation as a 502 instead of being
 		// told which field they left out.
-		BeforeCreate: handlers.RequireTripRefs,
-		BeforeUpdate: handlers.RequireTripRefsOnUpdate,
+		BeforeCreate: handlers.TripBeforeCreate(repo),
+		BeforeUpdate: handlers.TripBeforeUpdate(repo),
 	}).Register(api, "/trips")
+
+	// Vehicle pools and availability (0073).
+	handlers.RegisterPools(api, repo)
 
 	(&handlers.Resource[models.SafetyEvent, *models.SafetyEvent]{
 		Repo: repo, Collection: repo.Safety, Entity: "safety_event", IDPrefix: "SAF",

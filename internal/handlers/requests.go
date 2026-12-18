@@ -28,9 +28,15 @@ func NewRequestResource(repo *store.Repository, ev *events.Bus) *Resource[models
 		Events:     ev,
 	}
 	r.BeforeCreate = func(c *gin.Context, item *models.ServiceRequest) error {
+		if err := validateRequestSource(item); err != nil {
+			return err
+		}
 		return validateRequestAssignment(c.Request.Context(), repo, item)
 	}
 	r.BeforeUpdate = func(c *gin.Context, merged *models.ServiceRequest) error {
+		if err := validateRequestSource(merged); err != nil {
+			return err
+		}
 		ctx := c.Request.Context()
 		if existing, err := repo.Requests.Get(ctx, merged.ID); err == nil {
 			// Stamp the approver the first time the request reaches "approved".

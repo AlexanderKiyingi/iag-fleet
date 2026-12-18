@@ -842,6 +842,11 @@ func respondError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": "duplicate value"})
 		return
 	}
+	// 0073: a vehicle put in two open pools on the same day.
+	if msg, ok := exclusionViolation(err); ok {
+		c.JSON(http.StatusConflict, gin.H{"error": msg})
+		return
+	}
 	// A constraint violation is the request's fault, not the server's. Without
 	// this the fallback below answered 500 with the raw driver text — and the
 	// web app shows the service's error verbatim, so whoever was filling the
@@ -858,7 +863,8 @@ func respondMutationError(c *gin.Context, err error) {
 	if errors.Is(err, errDriverDoubleBooked) || errors.Is(err, errVehicleDoubleBooked) ||
 		errors.Is(err, errDriverAlreadyOnVehicle) || errors.Is(err, errVehicleNotDispatchable) ||
 		errors.Is(err, errToolboxIncomplete) || errors.Is(err, errVehicleInUse) || errors.Is(err, errVehicleHasHistory) ||
-		errors.Is(err, errDriverInUse) || errors.Is(err, errTyrePositionTaken) {
+		errors.Is(err, errDriverInUse) || errors.Is(err, errTyrePositionTaken) ||
+		errors.Is(err, errVehicleUnavailable) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
@@ -872,6 +878,7 @@ func respondMutationError(c *gin.Context, err error) {
 		errors.Is(err, errInvalidTyre) || errors.Is(err, errInvalidInspectionTemplate) ||
 		errors.Is(err, errTripRefsRequired) ||
 		errors.Is(err, errInvalidTripKind) ||
+		errors.Is(err, errInvalidPool) || errors.Is(err, errInvalidRequestSrc) ||
 		errors.Is(err, errAuthorisationRefsRequired) ||
 		errors.Is(err, errPermitNotAuthorised) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

@@ -672,6 +672,32 @@ func normalizeTripKind(t *models.Trip) error {
 	return fmt.Errorf("%w: kind must be one of %s", errInvalidTripKind, strings.Join(TripKinds, ", "))
 }
 
+// TripBeforeCreate checks a new trip's references and kind, then whether its
+// vehicle is free on its date (pools.go).
+func TripBeforeCreate(repo *store.Repository) func(*gin.Context, *models.Trip) error {
+	return func(c *gin.Context, t *models.Trip) error {
+		if err := RequireTripRefs(c, t); err != nil {
+			return err
+		}
+		return checkTripVehicle(c, repo, t, nil)
+	}
+}
+
+// TripBeforeUpdate is TripBeforeCreate for an edit: the vehicle is checked
+// again only when the vehicle, date, pool or override changed.
+func TripBeforeUpdate(repo *store.Repository) func(*gin.Context, *models.Trip) error {
+	return func(c *gin.Context, t *models.Trip) error {
+		if err := RequireTripRefsOnUpdate(c, t); err != nil {
+			return err
+		}
+		var before *models.Trip
+		if existing, err := repo.Trips.Get(c.Request.Context(), t.ID); err == nil {
+			before = &existing
+		}
+		return checkTripVehicle(c, repo, t, before)
+	}
+}
+
 // RequireTripRefsOnUpdate applies the same rule to a PATCH, which merges onto
 // the stored row: clearing either reference is the same null-violation.
 func RequireTripRefsOnUpdate(c *gin.Context, t *models.Trip) error {

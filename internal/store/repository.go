@@ -51,6 +51,9 @@ type Repository struct {
 	Parts       *Collection[models.Part, *models.Part]
 	Tyres       *Collection[models.Tyre, *models.Tyre]
 	Trips       *Collection[models.Trip, *models.Trip]
+	// Vehicle pools (0073).
+	VehiclePools       *Collection[models.VehiclePool, *models.VehiclePool]
+	VehiclePoolMembers *Collection[models.VehiclePoolMember, *models.VehiclePoolMember]
 	Safety      *Collection[models.SafetyEvent, *models.SafetyEvent]
 	Compliance  *Collection[models.ComplianceItem, *models.ComplianceItem]
 	Requests    *Collection[models.ServiceRequest, *models.ServiceRequest]
@@ -113,6 +116,8 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 		Parts:       NewCollection[models.Part, *models.Part](pool, "parts"),
 		Tyres:       NewCollection[models.Tyre, *models.Tyre](pool, "tyres"),
 		Trips:       NewCollection[models.Trip, *models.Trip](pool, "trips"),
+		VehiclePools:       NewCollection[models.VehiclePool, *models.VehiclePool](pool, "vehicle_pools"),
+		VehiclePoolMembers: NewCollection[models.VehiclePoolMember, *models.VehiclePoolMember](pool, "vehicle_pool_members"),
 		Safety:      NewCollection[models.SafetyEvent, *models.SafetyEvent](pool, "safety_events"),
 		Compliance:  NewCollection[models.ComplianceItem, *models.ComplianceItem](pool, "compliance_items"),
 		Requests:    NewCollection[models.ServiceRequest, *models.ServiceRequest](pool, "service_requests"),
@@ -424,6 +429,8 @@ func (r *Repository) SchemaSpecs() []ColumnSpec {
 		r.Parts.Spec(),
 		r.Tyres.Spec(),
 		r.Trips.Spec(),
+		r.VehiclePools.Spec(),
+		r.VehiclePoolMembers.Spec(),
 		r.Safety.Spec(),
 		r.Compliance.Spec(),
 		r.Requests.Spec(),

@@ -119,3 +119,13 @@ func badRequestFromPg(err error) (string, bool) {
 	}
 	return "", false
 }
+
+// exclusionViolation reports a 23P01 raised by a trigger (0073: one open pool
+// per vehicle per day) with the trigger's own sentence.
+func exclusionViolation(err error) (string, bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23P01" {
+		return pgErr.Message, true
+	}
+	return "", false
+}
