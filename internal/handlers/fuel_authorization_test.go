@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/iag/fleet-tool/backend/internal/config"
+	"github.com/iag/fleet-tool/backend/internal/models"
 	"github.com/iag/fleet-tool/backend/internal/procurementclient"
 )
 
@@ -23,6 +26,12 @@ import (
 // The gate is on AUTHORIZATION, never payment: fuel is routinely bought on
 // credit, and procurement migration 022 removed the money desk from that chain
 // precisely because it disburses nothing.
+
+// approvedReq is a request fleet approved on 2026-12-01.
+var approvedReq = models.FuelRequest{
+	ID: "FREQ-1", Status: "approved", ApprovedAt: "2026-12-01T09:00:00.000Z",
+	RequestedLitres: 100, EstUnitPrice: 5000, EstTotal: 500000,
+}
 
 type noopTokens struct{}
 
@@ -68,7 +77,7 @@ func TestGateOffAllowsFulfilment(t *testing.T) {
 	srv := procurementStub(t, 200, "GM Approved")
 	f, c, _ := gateFor(t, srv, config.Config{FuelAuthorizationGateEnabled: false})
 
-	if !f.commitmentAuthorized(c, "FREQ-1") {
+	if !f.commitmentAuthorized(c, approvedReq) {
 		t.Error("gate disabled must allow fulfilment regardless of procurement state")
 	}
 }
@@ -85,7 +94,7 @@ func TestUnauthorizedCommitmentIsRefused(t *testing.T) {
 			FuelAuthorizationGateEnabled: true,
 			FuelAuthorizationFailOpen:    true,
 		})
-		if f.commitmentAuthorized(c, "FREQ-1") {
+		if f.commitmentAuthorized(c, approvedReq) {
 			t.Errorf("%q is not an authorized commitment; fulfilment must be refused", desk)
 		}
 		if rec.Code != http.StatusConflict {
@@ -107,22 +116,104 @@ func TestAuthorizedCommitmentIsAllowed(t *testing.T) {
 			FuelAuthorizationGateEnabled: true,
 			FuelAuthorizationFailOpen:    true,
 		})
-		if !f.commitmentAuthorized(c, "FREQ-1") {
+		if !f.commitmentAuthorized(c, approvedReq) {
 			t.Errorf("%q is an authorized commitment; fulfilment must proceed", status)
 		}
 	}
 }
 
-func TestNoRequisitionFallsBackToFleetApproval(t *testing.T) {
-	// The bridge may not have processed the approval event yet, or the request
-	// predates the integration. There is no chain to wait for.
+func TestNoRequisitionWaitsForImport(t *testing.T) {
+	// With the gate on, a request with no requisition has not been imported
+	// yet. Treating that as authorized let a fulfilment racing the approval
+	// event skip the GM and CEO bands, so it now waits. Fail-open does not
+	// change this: procurement answered, it is not an outage.
+	for _, failOpen := range []bool{true, false} {
+		srv := procurementStub(t, http.StatusNotFound, "")
+		f, c, rec := gateFor(t, srv, config.Config{
+			FuelAuthorizationGateEnabled: true,
+			FuelAuthorizationFailOpen:    failOpen,
+		})
+		if f.commitmentAuthorized(c, approvedReq) {
+			t.Errorf("failOpen=%v: no requisition yet must not authorize the commitment", failOpen)
+		}
+		if rec.Code != http.StatusConflict {
+			t.Errorf("failOpen=%v: status = %d, want 409", failOpen, rec.Code)
+		}
+	}
+}
+
+func TestNoRequisitionBeforeCutoverKeepsFleetApproval(t *testing.T) {
+	// A request approved before the integration has no chain to wait for and
+	// would otherwise be stranded.
 	srv := procurementStub(t, http.StatusNotFound, "")
 	f, c, _ := gateFor(t, srv, config.Config{
 		FuelAuthorizationGateEnabled: true,
-		FuelAuthorizationFailOpen:    false,
+		FuelAuthorizationSince:       time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC),
 	})
-	if !f.commitmentAuthorized(c, "FREQ-1") {
-		t.Error("no requisition means no chain to wait for; fleet approval stands")
+	if !f.commitmentAuthorized(c, approvedReq) {
+		t.Error("a request approved before the cutover keeps fleet's approval")
+	}
+
+	srv = procurementStub(t, http.StatusNotFound, "")
+	f, c, _ = gateFor(t, srv, config.Config{
+		FuelAuthorizationGateEnabled: true,
+		FuelAuthorizationSince:       time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if f.commitmentAuthorized(c, approvedReq) {
+		t.Error("a request approved after the cutover must wait for its requisition")
+	}
+}
+
+func TestApprovedBefore(t *testing.T) {
+	cut := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		at      string
+		cutover time.Time
+		want    bool
+	}{
+		{"2026-12-09T23:59:59.000Z", cut, true},
+		{"2026-12-10T00:00:00.000Z", cut, false},
+		{"2026-12-09T23:59:59Z", time.Time{}, false}, // no cutover: nothing grandfathered
+		{"", cut, false}, // unreadable stamp: never grandfathered
+		{"yesterday", cut, false},
+	}
+	for _, tc := range cases {
+		if got := approvedBefore(tc.at, tc.cutover); got != tc.want {
+			t.Errorf("approvedBefore(%q, %v) = %v, want %v", tc.at, tc.cutover, got, tc.want)
+		}
+	}
+}
+
+func TestFulfilmentWithinApproval(t *testing.T) {
+	// 100 L at an estimated 500,000 total, 10% tolerance.
+	cases := []struct {
+		name          string
+		litres, total float64
+		wantErr       string
+	}{
+		{"as approved", 100, 500000, ""},
+		{"inside tolerance", 110, 550000, ""},
+		{"too many litres", 111, 500000, "L exceeds"},
+		{"price rose past the estimate", 100, 560000, "total"},
+	}
+	for _, tc := range cases {
+		err := fulfilmentWithinApproval(approvedReq, tc.litres, tc.total, 10)
+		switch {
+		case tc.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", tc.name, err)
+		case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+			t.Errorf("%s: err = %v, want containing %q", tc.name, err, tc.wantErr)
+		}
+	}
+
+	// No estimate: only litres can be checked.
+	noEst := approvedReq
+	noEst.EstUnitPrice, noEst.EstTotal = 0, 0
+	if err := fulfilmentWithinApproval(noEst, 100, 9_000_000, 10); err != nil {
+		t.Errorf("no estimate: total must not be capped, got %v", err)
+	}
+	if err := fulfilmentWithinApproval(noEst, 150, 0, 10); err == nil {
+		t.Error("no estimate: litres must still be capped")
 	}
 }
 
@@ -135,7 +226,7 @@ func TestProcurementOutageFailsOpenByDefault(t *testing.T) {
 		FuelAuthorizationGateEnabled: true,
 		FuelAuthorizationFailOpen:    true,
 	})
-	if !f.commitmentAuthorized(c, "FREQ-1") {
+	if !f.commitmentAuthorized(c, approvedReq) {
 		t.Error("fail-open must allow fulfilment when procurement is unreachable")
 	}
 }
@@ -148,7 +239,7 @@ func TestProcurementOutageCanFailClosed(t *testing.T) {
 		FuelAuthorizationGateEnabled: true,
 		FuelAuthorizationFailOpen:    false,
 	})
-	if f.commitmentAuthorized(c, "FREQ-1") {
+	if f.commitmentAuthorized(c, approvedReq) {
 		t.Error("fail-closed must refuse when procurement cannot be reached")
 	}
 	if rec.Code != http.StatusServiceUnavailable {
@@ -159,7 +250,7 @@ func TestProcurementOutageCanFailClosed(t *testing.T) {
 func TestGateInertWithoutProcurementClient(t *testing.T) {
 	// Gate on, integration off: nothing to ask, so nothing to refuse.
 	f, c, _ := gateFor(t, nil, config.Config{FuelAuthorizationGateEnabled: true})
-	if !f.commitmentAuthorized(c, "FREQ-1") {
+	if !f.commitmentAuthorized(c, approvedReq) {
 		t.Error("gate must be inert when the procurement integration is disabled")
 	}
 }

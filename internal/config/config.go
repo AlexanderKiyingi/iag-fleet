@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/alvor-technologies/iag-platform-go/corsenv"
 	"github.com/alvor-technologies/iag-platform-go/runtimeenv"
@@ -82,6 +84,22 @@ type Config struct {
 	// Set false to require a reachable procurement.
 	FuelAuthorizationFailOpen bool
 
+	// FuelAuthorizationSince is the cutover for the gate's "no requisition"
+	// case. A request approved at or after it must have a requisition in
+	// procurement before it can be fulfilled: none yet means the bridge has not
+	// imported it, and fulfilment waits (409) instead of treating fleet's
+	// approval as the whole authorization. Requests approved before it predate
+	// the integration and keep fleet's approval as their authorization.
+	// Zero (FUEL_AUTHORIZATION_SINCE unset) applies the rule to every request.
+	FuelAuthorizationSince time.Time
+
+	// FuelFulfilTolerancePct is how far a fulfilment may exceed the approved
+	// litres and estimated total (default 10). Above it the pump actuals were
+	// never authorized — not by fleet's approver, and not by the procurement
+	// desks that signed the requisition for estTotal — so fulfilment is
+	// refused and a further request is needed for the difference.
+	FuelFulfilTolerancePct float64
+
 	// GateOrderingEnabled turns on SOFT status-ordering for the dispatch chain
 	// and the JMP gates: out-of-order transitions (deploy before approval,
 	// approving an assignment before the request is approved, completing or
@@ -145,6 +163,7 @@ func Load() (Config, error) {
 		FuelAuthorizationGateEnabled: strings.EqualFold(os.Getenv("FUEL_AUTHORIZATION_GATE_ENABLED"), "true"),
 		// Absent means fail-open; only an explicit "false" makes it fail-closed.
 		FuelAuthorizationFailOpen: !strings.EqualFold(os.Getenv("FUEL_AUTHORIZATION_FAIL_OPEN"), "false"),
+		FuelFulfilTolerancePct:    10,
 
 		GateOrderingEnabled: strings.EqualFold(os.Getenv("GATE_ORDERING_ENABLED"), "true"),
 	}
@@ -161,6 +180,20 @@ func Load() (Config, error) {
 				cfg.TrustedProxies = append(cfg.TrustedProxies, t)
 			}
 		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("FUEL_FULFIL_TOLERANCE_PCT")); raw != "" {
+		pct, err := strconv.ParseFloat(raw, 64)
+		if err != nil || pct < 0 {
+			return Config{}, fmt.Errorf("FUEL_FULFIL_TOLERANCE_PCT must be a non-negative number, got %q", raw)
+		}
+		cfg.FuelFulfilTolerancePct = pct
+	}
+	if raw := strings.TrimSpace(os.Getenv("FUEL_AUTHORIZATION_SINCE")); raw != "" {
+		since, err := parseCutover(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("FUEL_AUTHORIZATION_SINCE: %w", err)
+		}
+		cfg.FuelAuthorizationSince = since
 	}
 	if cfg.EventBusEnabled && len(cfg.KafkaBrokers) == 0 {
 		cfg.KafkaBrokers = []string{"127.0.0.1:19092"}
@@ -269,4 +302,15 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// parseCutover accepts an RFC 3339 timestamp or a plain date (midnight UTC).
+func parseCutover(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t.UTC(), nil
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		return t.UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("want an RFC 3339 time or YYYY-MM-DD, got %q", raw)
 }
