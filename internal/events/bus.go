@@ -52,6 +52,11 @@ const (
 	// procurement can withdraw the requisition it imported and release the
 	// budget it reserved for it.
 	TypeFuelRequestCancelled = "fleet.fuel.request_cancelled"
+	// TypeFuelRequestSnapshot carries one past fuel request in its final state
+	// (and the fill that closed it), for procurement's history back-fill. Sent
+	// only by POST /admin/fuel-requests/republish; live changes keep using the
+	// approved / cancelled / recorded events.
+	TypeFuelRequestSnapshot = "fleet.fuel.request_snapshot"
 	// Dispatch-chain approval gates (independent of one another).
 	TypeServiceRequestApproved           = "fleet.service_request.approved"
 	TypeServiceRequestAssignmentApproved = "fleet.service_request.assignment_approved"
