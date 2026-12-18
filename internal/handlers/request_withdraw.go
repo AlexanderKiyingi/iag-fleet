@@ -96,7 +96,13 @@ func (w *Workflows) withdrawRequest(c *gin.Context) {
 		return
 	}
 
+	// Checked again on the locked row: Fleet may have released the vehicle
+	// between the read above and this write, and that release must win.
+	refused := ""
 	updated, err := w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
+		if refused = withdrawRefusal(*r); refused != "" {
+			return // unchanged; the UPDATE writes the row back as it was
+		}
 		r.Status = requestWithdrawn
 		r.WithdrawnAt = nowISO()
 		r.WithdrawnBy = user
@@ -104,6 +110,10 @@ func (w *Workflows) withdrawRequest(c *gin.Context) {
 	})
 	if err != nil {
 		respondError(c, err)
+		return
+	}
+	if refused != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": refused})
 		return
 	}
 	w.Repo.LogBest(ctx, "withdraw", "request", id, reason, user)

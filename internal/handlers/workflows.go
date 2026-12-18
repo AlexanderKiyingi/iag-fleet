@@ -992,21 +992,42 @@ func (w *Workflows) deployRequest(c *gin.Context) {
 	// the trip shows on the vehicle's and driver's pages. Not re-checked
 	// against availability: assigning the vehicle was Fleet's decision.
 	tripID := req.TripID
+	bookedTrip := ""
 	if tripID == "" {
 		trip, tErr := w.Repo.Trips.Add(ctx, tripForRequest(req))
 		if tErr != nil {
 			respondError(c, tErr)
 			return
 		}
-		tripID = trip.ID
+		tripID, bookedTrip = trip.ID, trip.ID
 	}
 
+	// Checked again on the locked row: the sender may have withdrawn the
+	// request (0074), or another release landed, since the read above.
+	lost := ""
 	updated, err := w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
+		switch {
+		case r.Status == requestWithdrawn:
+			lost = "this request was withdrawn by the person who sent it"
+			return
+		case r.DeployedAt != "":
+			lost = "request already deployed"
+			return
+		}
 		r.DeployedBy = user
 		r.DeployedAt = nowISO()
 		r.DeploymentEntryID = entryID
 		r.TripID = tripID
 	})
+	if err == nil && lost != "" {
+		if bookedTrip != "" {
+			if _, cErr := w.Repo.Trips.Update(ctx, bookedTrip, func(t *models.Trip) { t.Status = "cancelled" }); cErr != nil {
+				slog.Warn("deploy: could not cancel the trip booked for a request that was withdrawn", "request", id, "err", cErr)
+			}
+		}
+		c.JSON(http.StatusConflict, gin.H{"error": lost})
+		return
+	}
 	if err != nil {
 		respondError(c, err)
 		return
