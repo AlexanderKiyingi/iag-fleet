@@ -152,16 +152,9 @@ func RegisterOperationsResources(api *gin.RouterGroup, repo *store.Repository) {
 
 	NewTripPODResource(repo).Register(api, "/trip-pods")
 
-	newPlainResource(repo, repo.Carriers, "carrier", "CAR",
-		func(c *models.Carrier) {
-			if c.Status == "" {
-				c.Status = "active"
-			}
-		}).Register(api, "/carriers")
-
 	RegisterFuelCardResources(api, repo)
 
-	RegisterLogisticsResources(api, repo)
+	RegisterRetiredLogisticsRoutes(api)
 }
 
 // NewTripPODResource is proof of delivery (0058, 0069). A POD needs a trip or a shipment, and a
