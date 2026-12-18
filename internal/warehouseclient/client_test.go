@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -78,7 +79,7 @@ func TestIssueForDepartment_SendsIdempotencyKeyAndBody(t *testing.T) {
 	iss, err := newTestClient(srv).IssueForDepartment(context.Background(), IssueRequest{
 		Department:     "fleet-maintenance",
 		WorkOrderRef:   "WO-9",
-		Lines:          []IssueLine{{ItemID: "item-1", Qty: 2}},
+		Lines:          []IssueLine{{ItemID: "item-1", Qty: 2, Department: "Fleet"}},
 		IdempotencyKey: "fleet-wo-WO-9",
 	})
 	if err != nil {
@@ -92,6 +93,22 @@ func TestIssueForDepartment_SendsIdempotencyKeyAndBody(t *testing.T) {
 	}
 	if gotBody.WorkOrderRef != "WO-9" || len(gotBody.Lines) != 1 || gotBody.Lines[0].ItemID != "item-1" {
 		t.Errorf("decoded body unexpected: %+v", gotBody)
+	}
+	if gotBody.Lines[0].Department != "Fleet" {
+		t.Errorf("line department = %q, want Fleet", gotBody.Lines[0].Department)
+	}
+}
+
+// An unset stock department must not be sent at all. Per-department warehouse
+// reads an absent department as "the item's own department" but an empty one
+// as General, so sending "" would quietly restrict issues to General stock.
+func TestIssueLine_OmitsEmptyDepartment(t *testing.T) {
+	raw, err := json.Marshal(IssueLine{ItemID: "item-1", Qty: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "department") {
+		t.Errorf("body = %s, want no department key", raw)
 	}
 }
 

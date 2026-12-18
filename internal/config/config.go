@@ -28,11 +28,11 @@ type Config struct {
 	// TrustedProxies pins gin's trusted proxies (gateway/edge CIDR) so the
 	// per-IP rate limiter keys on the real, non-spoofable client IP. Empty leaves
 	// gin's default (trust all) — spoofable; set behind the gateway.
-	TrustedProxies []string
-	EventBusEnabled      bool
-	ServiceClientID      string
-	ServiceClientSecret  string
-	AuthTokenURL         string
+	TrustedProxies      []string
+	EventBusEnabled     bool
+	ServiceClientID     string
+	ServiceClientSecret string
+	AuthTokenURL        string
 
 	// Warehouse ("stores") delegation. When WarehouseDelegationEnabled is
 	// true, fleet stops decrementing its local parts.stock on maintenance WO
@@ -44,6 +44,11 @@ type Config struct {
 	WarehouseDelegationEnabled bool
 	WarehouseIssueDepartment   string
 	WarehouseIssueFailOpen     bool
+	// WarehouseStockDepartment is whose stock fleet's work-order issues draw
+	// (WAREHOUSE_STOCK_DEPARTMENT): fleet's HR department name, so parts come
+	// from fleet's own stock and then General. Empty keeps warehouse's default,
+	// the item's own department.
+	WarehouseStockDepartment string
 
 	// Procurement integration. When ProcurementIntegrationEnabled is true,
 	// fleet reads back the sourcing requisition procurement imports from an
@@ -132,8 +137,8 @@ func Load() (Config, error) {
 	}
 	issuer := envOr("JWT_ISSUER", "http://localhost:3001")
 	cfg := Config{
-		EnvironmentExplicit: rawEnv != "",
-		Deployed:            deployedRuntime(),
+		EnvironmentExplicit:  rawEnv != "",
+		Deployed:             deployedRuntime(),
 		Addr:                 ListenAddr(),
 		Environment:          env,
 		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
@@ -155,6 +160,7 @@ func Load() (Config, error) {
 		WarehouseDelegationEnabled: strings.EqualFold(os.Getenv("WAREHOUSE_DELEGATION_ENABLED"), "true"),
 		WarehouseIssueDepartment:   strings.TrimSpace(envOr("WAREHOUSE_ISSUE_DEPARTMENT", "fleet-maintenance")),
 		WarehouseIssueFailOpen:     strings.EqualFold(os.Getenv("WAREHOUSE_ISSUE_FAIL_OPEN"), "true"),
+		WarehouseStockDepartment:   strings.TrimSpace(os.Getenv("WAREHOUSE_STOCK_DEPARTMENT")),
 
 		ProcurementBaseURL:            strings.TrimRight(strings.TrimSpace(envOr("PROCUREMENT_BASE_URL", "http://localhost:4009")), "/"),
 		ProcurementAudience:           strings.TrimSpace(envOr("PROCUREMENT_AUDIENCE", "iag.procurement")),
