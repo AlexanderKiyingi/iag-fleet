@@ -27,10 +27,10 @@ var crudEntities = []string{
 	// Operations records (0057) and the carrier master.
 	"weighbridge_ticket", "vehicle_diagnostic", "driver_hos_log",
 	"driver_safety_score", "fuel_card_reconciliation", "service_reminder",
-	"emissions_entry", "route_eta", "carrier", "trip_pod",
+	"emissions_entry", "route_eta", "trip_pod",
 	"fuel_card", "fuel_card_transaction",
-	// The Logistics desk (0069).
-	"shipment", "named_route", "lane_rate", "record_note", "shipment_document",
+	// The Logistics desk's records (0069) and the carrier master (0057) moved
+	// to iag-logistics-service, which checks logistics.* codenames.
 	// Vehicle pools (0073): which team may use which vehicle, when.
 	"vehicle_pool", "vehicle_pool_member", "vehicle_cost_rate",
 }
