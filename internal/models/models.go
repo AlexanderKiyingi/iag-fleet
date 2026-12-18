@@ -449,6 +449,12 @@ type Part struct {
 	// empty means this part is still showing legacy local stock.
 	WarehouseItemID   string `json:"warehouseItemId,omitempty"   db:"warehouse_item_id"`
 	WarehouseSyncedAt string `json:"warehouseSyncedAt,omitempty" db:"warehouse_synced_at" dbcast:"timestamptz"`
+	// FinanceItemID links this part to finance's stock item (0076); finance owns
+	// the item, so a linked part's name and sku follow it. FinanceStatus is
+	// finance's status (draft | active | retired). Both are written only by the
+	// finance consumer.
+	FinanceItemID string `json:"financeItemId,omitempty" db:"finance_item_id" dbcast:"uuid"`
+	FinanceStatus string `json:"financeStatus,omitempty" db:"finance_status"`
 	// Record timestamps (0050). Written by the touch_row trigger, which fires
 	// after the statement's SET list and therefore wins over whatever the
 	// reflective UPDATE binds — created_at is immutable, updated_at always
