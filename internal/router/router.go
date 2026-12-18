@@ -210,6 +210,7 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 
 	// Vehicle pools and availability (0073).
 	handlers.RegisterPools(api, repo)
+	handlers.RegisterCostRates(api, repo)
 
 	(&handlers.Resource[models.SafetyEvent, *models.SafetyEvent]{
 		Repo: repo, Collection: repo.Safety, Entity: "safety_event", IDPrefix: "SAF",
