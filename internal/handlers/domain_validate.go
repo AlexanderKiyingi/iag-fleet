@@ -27,6 +27,7 @@ var (
 	errVehicleNotDispatchable    = errors.New("vehicle not dispatchable")
 	errInvalidFuelRecord         = errors.New("invalid fuel record")
 	errTripRefsRequired          = errors.New("trip reference required")
+	errInvalidTripKind           = errors.New("invalid trip type")
 	errAuthorisationRefsRequired = errors.New("authorisation reference required")
 	errPermitNotAuthorised       = errors.New("driver not authorised for this vehicle category")
 	errToolboxIncomplete         = errors.New("complete the toolbox talk before activating the journey")
@@ -38,6 +39,9 @@ var (
 	errInvalidTyre               = errors.New("invalid tyre")
 	errInvalidInspectionTemplate = errors.New("invalid inspection template")
 )
+
+// TripKinds mirrors the CHECK constraint on trips.kind (migration 0072).
+var TripKinds = []string{"staff", "delivery", "goods", "equipment", "other"}
 
 // inspectionTemplateKinds mirrors the CHECK constraint on
 // inspection_templates.kind (migration 0009). Kept next to the validator so the
@@ -644,6 +648,9 @@ func validateFutureExpiry(expiry string) error {
 // Validating here says which field is missing, and keeps the stricter rule the
 // uuid columns already enforce rather than working around it.
 func RequireTripRefs(_ *gin.Context, t *models.Trip) error {
+	if err := normalizeTripKind(t); err != nil {
+		return err
+	}
 	if strings.TrimSpace(t.VehicleID) == "" {
 		return fmt.Errorf("%w: vehicleId — a trip has to belong to a vehicle", errTripRefsRequired)
 	}
@@ -651,6 +658,18 @@ func RequireTripRefs(_ *gin.Context, t *models.Trip) error {
 		return fmt.Errorf("%w: driverId — a trip has to have a driver", errTripRefsRequired)
 	}
 	return nil
+}
+
+// normalizeTripKind lower-cases the trip's kind and rejects anything outside
+// TripKinds with a 400 naming the allowed values, rather than the CHECK
+// violation Postgres would raise. Empty is allowed: the 0072 trigger stores
+// 'other' on insert and keeps the stored kind on update.
+func normalizeTripKind(t *models.Trip) error {
+	t.Kind = strings.ToLower(strings.TrimSpace(t.Kind))
+	if t.Kind == "" || containsString(TripKinds, t.Kind) {
+		return nil
+	}
+	return fmt.Errorf("%w: kind must be one of %s", errInvalidTripKind, strings.Join(TripKinds, ", "))
 }
 
 // RequireTripRefsOnUpdate applies the same rule to a PATCH, which merges onto

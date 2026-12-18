@@ -871,6 +871,7 @@ func respondMutationError(c *gin.Context, err error) {
 		errors.Is(err, errInvalidComplianceDoc) || errors.Is(err, errInvalidComplianceExpiry) ||
 		errors.Is(err, errInvalidTyre) || errors.Is(err, errInvalidInspectionTemplate) ||
 		errors.Is(err, errTripRefsRequired) ||
+		errors.Is(err, errInvalidTripKind) ||
 		errors.Is(err, errAuthorisationRefsRequired) ||
 		errors.Is(err, errPermitNotAuthorised) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
