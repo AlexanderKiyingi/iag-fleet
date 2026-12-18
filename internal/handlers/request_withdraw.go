@@ -20,6 +20,13 @@ import (
 
 const requestWithdrawn = "withdrawn"
 
+// teamWithdrawApps: the permission that lets a team's lead withdraw any
+// request that team's app sent.
+var teamWithdrawApps = map[string]string{
+	"logistics":    "withdraw_logistics_requests",
+	"distribution": "withdraw_distribution_requests",
+}
+
 type withdrawBody struct {
 	Reason string `json:"reason"`
 }
@@ -53,9 +60,14 @@ func senderName(c *gin.Context) string {
 	return strings.TrimSpace(claims.Email)
 }
 
-// mayWithdraw: the person who sent it, or a Fleet request manager.
+// mayWithdraw: the person who sent it, their team's lead (any request the
+// team's app sent: withdraw_logistics_requests, withdraw_distribution_requests),
+// or a Fleet request manager.
 func mayWithdraw(c *gin.Context, r models.ServiceRequest) bool {
 	if auth.HasPerm(c, "change_service_request") {
+		return true
+	}
+	if app := teamWithdrawApps[r.SourceApp]; app != "" && auth.HasPerm(c, app) {
 		return true
 	}
 	sender := strings.TrimSpace(r.CreatedBy)
@@ -88,7 +100,7 @@ func (w *Workflows) withdrawRequest(c *gin.Context) {
 		return
 	}
 	if !mayWithdraw(c, req) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "only the person who sent this request, or Fleet, can withdraw it"})
+		c.JSON(http.StatusForbidden, gin.H{"error": "only the person who sent this request, their team's lead, or Fleet can withdraw it"})
 		return
 	}
 	if why := withdrawRefusal(req); why != "" {

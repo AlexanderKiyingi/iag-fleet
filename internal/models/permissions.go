@@ -40,6 +40,8 @@ var workflowPermissions = []PermissionDescriptor{
 	// Fleet planners may book a vehicle that is not free, with a note.
 	{Name: "fleet.view_vehicle_availability", Description: "See which vehicles are free, and why not"},
 	{Name: "fleet.override_vehicle_availability", Description: "Book a vehicle that is not free (in the workshop or in another team's pool), with a note"},
+	{Name: "fleet.withdraw_logistics_requests", Description: "Withdraw any vehicle request Logistics sent Fleet, not only your own"},
+	{Name: "fleet.withdraw_distribution_requests", Description: "Withdraw any vehicle request Distribution sent Fleet, not only your own"},
 	{Name: "fleet.approve_mileage_jmp", Description: "Approve JMP mileage claims"},
 	{Name: "fleet.approve_fuel_request", Description: "Approve or reject fuel requests"},
 	{Name: "fleet.approve_service_request", Description: "Approve or reject service requests"},

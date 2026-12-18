@@ -94,6 +94,10 @@ func TestIntegration_WithdrawVehicleRequest(t *testing.T) {
 	if w := do(other, http.MethodPost, "/api/requests/"+r.ID+"/withdraw", map[string]string{}); w.Code != http.StatusForbidden {
 		t.Errorf("someone else withdrawing: %d, want 403", w.Code)
 	}
+	if w := do(withdrawRouter(repo, "Distribution Lead", "fleet.add_service_request", "fleet.withdraw_distribution_requests"),
+		http.MethodPost, "/api/requests/"+r.ID+"/withdraw", map[string]string{}); w.Code != http.StatusForbidden {
+		t.Errorf("another team's lead withdrawing: %d, want 403", w.Code)
+	}
 	w := do(planner, http.MethodPost, "/api/requests/"+r.ID+"/withdraw", map[string]string{"reason": "Customer collected"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("withdraw: %d %s", w.Code, w.Body.String())
@@ -116,6 +120,15 @@ func TestIntegration_WithdrawVehicleRequest(t *testing.T) {
 	r2 := send()
 	if w := do(fleet, http.MethodPost, "/api/requests/"+r2.ID+"/withdraw", nil); w.Code != http.StatusOK {
 		t.Errorf("Fleet withdrawing: %d %s", w.Code, w.Body.String())
+	}
+	// Logistics' lead may withdraw a colleague's Logistics request.
+	r4 := send()
+	lead := withdrawRouter(repo, "Logistics Lead", "fleet.add_service_request", "fleet.withdraw_logistics_requests")
+	if w := do(lead, http.MethodPost, "/api/requests/"+r4.ID+"/withdraw", map[string]string{"reason": "Covered by another van"}); w.Code != http.StatusOK {
+		t.Errorf("Logistics lead withdrawing a colleague's request: %d %s", w.Code, w.Body.String())
+	}
+	if got, _ := repo.Requests.Get(ctx, r4.ID); got.WithdrawnBy != "Logistics Lead" {
+		t.Errorf("withdrawn by %q, want the lead", got.WithdrawnBy)
 	}
 	r3 := send()
 	if _, err := repo.Requests.Update(ctx, r3.ID, func(x *models.ServiceRequest) { x.DeployedAt = "2026-12-18T09:00:00Z" }); err != nil {
