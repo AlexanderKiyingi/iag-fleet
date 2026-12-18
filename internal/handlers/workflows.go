@@ -59,13 +59,15 @@ func (w *Workflows) Register(rg *gin.RouterGroup) {
 	rg.POST("/cargo/:id/complete", auth.RequirePerm("advance_stage_cargo"), w.cargoComplete)
 
 	// Requests
-	rg.POST("/requests/:id/assign", auth.RequirePerm("assign_request"), w.assignRequest)
-	rg.POST("/requests/:id/advance", auth.RequirePerm("change_service_request"), w.requestAdvance)
+	rg.POST("/requests/:id/assign", auth.RequirePerm("assign_request"), w.notWithdrawn, w.assignRequest)
+	rg.POST("/requests/:id/advance", auth.RequirePerm("change_service_request"), w.notWithdrawn, w.requestAdvance)
+	// The person who asked withdraws (0074); Fleet's request managers may too.
+	rg.POST("/requests/:id/withdraw", auth.RequireAnyPerm("add_service_request", "change_service_request"), w.withdrawRequest)
 	rg.POST("/requests/:id/create-jmp", auth.RequirePerm("add_jmp"), w.requestCreateJMP)
 	// Dispatch-chain approval gates (independent; each its own role).
-	rg.POST("/requests/:id/approve", auth.RequirePerm("approve_service_request"), w.approveRequest)
-	rg.POST("/requests/:id/approve-assignment", auth.RequirePerm("approve_assignment"), w.approveAssignment)
-	rg.POST("/requests/:id/deploy", auth.RequirePerm("approve_deployment"), w.deployRequest)
+	rg.POST("/requests/:id/approve", auth.RequirePerm("approve_service_request"), w.notWithdrawn, w.approveRequest)
+	rg.POST("/requests/:id/approve-assignment", auth.RequirePerm("approve_assignment"), w.notWithdrawn, w.approveAssignment)
+	rg.POST("/requests/:id/deploy", auth.RequirePerm("approve_deployment"), w.notWithdrawn, w.deployRequest)
 
 	// Tasks
 	rg.POST("/tasks/:id/complete", auth.RequirePerm("complete_task"), w.completeTask)
