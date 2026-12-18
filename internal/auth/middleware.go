@@ -66,7 +66,7 @@ var fleetViewPerms = []string{
 	"view_driver_safety_score", "view_fuel_card_reconciliation", "view_service_reminder",
 	"view_emissions_entry", "view_route_eta", "view_carrier", "view_trip_pod",
 	"view_shipment", "view_named_route", "view_lane_rate", "view_record_note", "view_shipment_document",
-	"view_vehicle_pool", "view_vehicle_pool_member", "view_vehicle_availability",
+	"view_vehicle_pool", "view_vehicle_pool_member", "view_vehicle_availability", "view_vehicle_cost_rate",
 }
 
 // RequireAnyFleetView gates aggregate/summary endpoints (dashboard, analytics,

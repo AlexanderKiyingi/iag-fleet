@@ -32,7 +32,7 @@ var crudEntities = []string{
 	// The Logistics desk (0069).
 	"shipment", "named_route", "lane_rate", "record_note", "shipment_document",
 	// Vehicle pools (0073): which team may use which vehicle, when.
-	"vehicle_pool", "vehicle_pool_member",
+	"vehicle_pool", "vehicle_pool_member", "vehicle_cost_rate",
 }
 
 var workflowPermissions = []PermissionDescriptor{

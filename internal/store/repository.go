@@ -54,6 +54,7 @@ type Repository struct {
 	// Vehicle pools (0073).
 	VehiclePools       *Collection[models.VehiclePool, *models.VehiclePool]
 	VehiclePoolMembers *Collection[models.VehiclePoolMember, *models.VehiclePoolMember]
+	VehicleCostRates   *Collection[models.VehicleCostRate, *models.VehicleCostRate]
 	Safety      *Collection[models.SafetyEvent, *models.SafetyEvent]
 	Compliance  *Collection[models.ComplianceItem, *models.ComplianceItem]
 	Requests    *Collection[models.ServiceRequest, *models.ServiceRequest]
@@ -118,6 +119,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 		Trips:       NewCollection[models.Trip, *models.Trip](pool, "trips"),
 		VehiclePools:       NewCollection[models.VehiclePool, *models.VehiclePool](pool, "vehicle_pools"),
 		VehiclePoolMembers: NewCollection[models.VehiclePoolMember, *models.VehiclePoolMember](pool, "vehicle_pool_members"),
+		VehicleCostRates:   NewCollection[models.VehicleCostRate, *models.VehicleCostRate](pool, "vehicle_cost_rates"),
 		Safety:      NewCollection[models.SafetyEvent, *models.SafetyEvent](pool, "safety_events"),
 		Compliance:  NewCollection[models.ComplianceItem, *models.ComplianceItem](pool, "compliance_items"),
 		Requests:    NewCollection[models.ServiceRequest, *models.ServiceRequest](pool, "service_requests"),
@@ -431,6 +433,7 @@ func (r *Repository) SchemaSpecs() []ColumnSpec {
 		r.Trips.Spec(),
 		r.VehiclePools.Spec(),
 		r.VehiclePoolMembers.Spec(),
+		r.VehicleCostRates.Spec(),
 		r.Safety.Spec(),
 		r.Compliance.Spec(),
 		r.Requests.Spec(),
