@@ -201,6 +201,20 @@ func main() {
 		}
 	}
 
+	// Finance owns stock items: keep parts linked to them and their names and
+	// SKUs in step. Independent of warehouse delegation.
+	if cfg.PartsFollowFinance {
+		if len(cfg.KafkaBrokers) > 0 {
+			go consumer.NewFinanceItems(consumer.Config{
+				Brokers: cfg.KafkaBrokers,
+				GroupID: strings.TrimSpace(os.Getenv("FINANCE_ITEMS_CONSUMER_GROUP")),
+				Topic:   cfg.KafkaFinanceTopic,
+			}, repo).Run(appCtx)
+		} else {
+			slog.Warn("PARTS_FOLLOW_FINANCE set but KAFKA_BROKERS unset — parts will not follow finance")
+		}
+	}
+
 	// Procurement integration: build the outbound client only when enabled.
 	// Config.Validate has already ensured the credentials are present.
 	var procurementClient *procurementclient.Client

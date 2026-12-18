@@ -191,9 +191,11 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 		},
 	}).Register(api, "/maintenance")
 
-	(&handlers.Resource[models.Part, *models.Part]{
-		Repo: repo, Collection: repo.Parts, Entity: "part", IDPrefix: "PRT",
+	handlers.NewPartResource(repo, handlers.PartRules{
+		FollowFinance:    opts.Config.PartsFollowFinance,
+		CreatedInFinance: opts.Config.PartsCreatedInFinance,
 	}).Register(api, "/parts")
+	handlers.RegisterUnlinkedParts(api, repo)
 
 	handlers.NewTyreResource(repo).Register(api, "/tyres")
 

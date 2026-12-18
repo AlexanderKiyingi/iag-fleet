@@ -50,6 +50,15 @@ type Config struct {
 	// the item's own department.
 	WarehouseStockDepartment string
 
+	// Finance owns stock items. PartsFollowFinance runs a consumer on
+	// KafkaFinanceTopic that links each part to its finance item and keeps its
+	// name, sku and status in step (PARTS_FOLLOW_FINANCE). PartsCreatedInFinance
+	// closes local part creation (PARTS_CREATED_IN_FINANCE): a new part starts
+	// as a finance item. Turn it on once the unlinked list is clear.
+	PartsFollowFinance    bool
+	PartsCreatedInFinance bool
+	KafkaFinanceTopic     string
+
 	// Procurement integration. When ProcurementIntegrationEnabled is true,
 	// fleet reads back the sourcing requisition procurement imports from an
 	// approved fuel request (origin_system=fleet) so the request detail can
@@ -161,6 +170,10 @@ func Load() (Config, error) {
 		WarehouseIssueDepartment:   strings.TrimSpace(envOr("WAREHOUSE_ISSUE_DEPARTMENT", "fleet-maintenance")),
 		WarehouseIssueFailOpen:     strings.EqualFold(os.Getenv("WAREHOUSE_ISSUE_FAIL_OPEN"), "true"),
 		WarehouseStockDepartment:   strings.TrimSpace(os.Getenv("WAREHOUSE_STOCK_DEPARTMENT")),
+
+		PartsFollowFinance:    strings.EqualFold(os.Getenv("PARTS_FOLLOW_FINANCE"), "true"),
+		PartsCreatedInFinance: strings.EqualFold(os.Getenv("PARTS_CREATED_IN_FINANCE"), "true"),
+		KafkaFinanceTopic:     strings.TrimSpace(envOr("KAFKA_FINANCE_TOPIC", "iag.finance")),
 
 		ProcurementBaseURL:            strings.TrimRight(strings.TrimSpace(envOr("PROCUREMENT_BASE_URL", "http://localhost:4009")), "/"),
 		ProcurementAudience:           strings.TrimSpace(envOr("PROCUREMENT_AUDIENCE", "iag.procurement")),
