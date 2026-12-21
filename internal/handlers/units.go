@@ -132,7 +132,7 @@ func normalisePartUom(s string) string {
 }
 
 // GET /users/me/display-units returns how this user's screens show distance,
-// fuel and economy (defaults km, L, L_per_100km). Stored data never changes.
+// fuel and economy (defaults km, L, km_per_L). Stored data never changes.
 func (p *Platform) getDisplayUnits(c *gin.Context) {
 	uid, ok := auth.ActorUserKey(c)
 	if !ok {

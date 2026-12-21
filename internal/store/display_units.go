@@ -17,7 +17,7 @@ type DisplayUnits struct {
 }
 
 // DefaultDisplayUnits is what a user who never chose reads.
-var DefaultDisplayUnits = DisplayUnits{Distance: "km", Fuel: "L", Economy: "L_per_100km"}
+var DefaultDisplayUnits = DisplayUnits{Distance: "km", Fuel: "L", Economy: "km_per_L"}
 
 // Valid reports whether every field is one of the allowed codes.
 func (d DisplayUnits) Valid() bool {
