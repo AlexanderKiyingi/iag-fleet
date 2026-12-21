@@ -29,6 +29,8 @@ func NewFuelRecords(repo *store.Repository, bus *events.Bus) *FuelRecords {
 			Collection: repo.Fuel,
 			Entity:     "fuel_record",
 			IDPrefix:   "FUEL",
+			// Litres may be typed in gallons (unit) and the odometer in miles.
+			EntryUnits: []EntryUnitSpec{FuelEntryUnits("litres", "unitPrice"), OdoEntryUnits("odo")},
 		},
 		Events: bus,
 	}

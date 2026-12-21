@@ -55,6 +55,9 @@ type Resource[T any, PT store.IdentifiablePtr[T]] struct {
 	// making a claim about these fields — there they are quietly carried forward
 	// from the stored row instead.
 	ServerOwnedFields map[string]string
+	// EntryUnits lists entry-only unit fields (odoUnit, unit). On PATCH they are
+	// applied to the values in the body before the merge; see EntryUnitSpec.
+	EntryUnits []EntryUnitSpec
 	// Optional hooks for entity-specific validation and side effects.
 	BeforeCreate func(c *gin.Context, item *T) error
 	BeforeUpdate func(c *gin.Context, item *T) error
@@ -343,6 +346,13 @@ func (r *Resource[T, PT]) bulkPatch(c *gin.Context) {
 		return
 	}
 
+	patch, err := convertPatchEntryUnits(body.Patch, r.EntryUnits)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	body.Patch = patch
+
 	ctx := c.Request.Context()
 	// Read the existing rows in ONE query, then merge in memory. Reading
 	// before the BulkReplace is what keeps a missing-id error from rolling
@@ -562,6 +572,11 @@ func (r *Resource[T, PT]) patch(c *gin.Context) {
 		return
 	}
 
+	patchBytes, err = convertPatchEntryUnits(patchBytes, r.EntryUnits)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	merged, err := mergeJSON(existing, patchBytes)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

@@ -49,6 +49,7 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 
 	mx := &Resource[models.MaintenanceItem, *models.MaintenanceItem]{
 		Repo: repo, Collection: repo.Maintenance, Entity: "maintenance_item", IDPrefix: "MX",
+		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odo")}, // as router.go
 		BeforeCreate: MaintenanceUnitsHook, BeforeUpdate: MaintenanceUnitsHook,
 	}
 	body := map[string]any{"vehicleId": v.ID, "date": "2026-12-01", "type": "Routine", "service": "Oil",
@@ -77,9 +78,16 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 	if again, _ := repo.Maintenance.Get(ctx, made.ID); !near(again.Odo, 321.9, 0.06) {
 		t.Errorf("a refused unit still wrote: %v", again.Odo)
 	}
+	// A PATCH naming a unit but no reading must not rescale the stored km.
+	c, w = entryCtx(http.MethodPatch, "/api/maintenance/"+made.ID, map[string]any{"workshop": "Bay 2", "odoUnit": "mi"}, made.ID)
+	mx.patch(c)
+	if again, _ := repo.Maintenance.Get(ctx, made.ID); w.Code != http.StatusOK || !near(again.Odo, 321.9, 0.06) {
+		t.Errorf("unit-only patch: %d odo %v, want 321.9 unchanged (%s)", w.Code, again.Odo, w.Body.String())
+	}
 
 	tr := &Resource[models.Trip, *models.Trip]{
 		Repo: repo, Collection: repo.Trips, Entity: "trip", IDPrefix: "TRP",
+		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odometerStart", "odometerEnd")}, // as router.go
 		BeforeCreate: TripBeforeCreate(repo), BeforeUpdate: TripBeforeUpdate(repo),
 	}
 	c, w = entryCtx(http.MethodPost, "/api/trips", map[string]any{"vehicleId": v.ID, "driverId": d.ID,
@@ -92,6 +100,14 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &trip)
 	if trip.OdometerStart == nil || trip.OdometerEnd == nil || !near(*trip.OdometerStart, 1609.3, 0.06) || !near(*trip.OdometerEnd, 1625.4, 0.06) {
 		t.Errorf("trip odometers = %v %v km", trip.OdometerStart, trip.OdometerEnd)
+	}
+	// Correcting only the end reading, in miles, converts that reading alone;
+	// the stored start (already km) must not be converted a second time.
+	c, w = entryCtx(http.MethodPatch, "/api/trips/"+trip.ID, map[string]any{"odometerEnd": 1020, "odoUnit": "mi"}, trip.ID)
+	tr.patch(c)
+	if got, _ := repo.Trips.Get(ctx, trip.ID); w.Code != http.StatusOK || got.OdometerStart == nil || got.OdometerEnd == nil ||
+		!near(*got.OdometerStart, 1609.3, 0.06) || !near(*got.OdometerEnd, 1641.5, 0.06) {
+		t.Errorf("end-only patch: %d start %v end %v, want 1609.3 / 1641.5 (%s)", w.Code, got.OdometerStart, got.OdometerEnd, w.Body.String())
 	}
 
 	fr := NewFuelRequests(repo, nil, nil, nil, config.Config{})

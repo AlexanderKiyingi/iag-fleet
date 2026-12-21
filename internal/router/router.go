@@ -190,6 +190,7 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 			"status": "POST /api/maintenance/:id/complete or /advance-status",
 		},
 		// The odometer may be typed in miles (odoUnit); stored in km.
+		EntryUnits:   []handlers.EntryUnitSpec{handlers.OdoEntryUnits("odo")},
 		BeforeCreate: handlers.MaintenanceUnitsHook,
 		BeforeUpdate: handlers.MaintenanceUnitsHook,
 	}).Register(api, "/maintenance")
@@ -209,6 +210,7 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 		// unset reference is now NULL and Postgres refuses the insert. Without
 		// this the caller gets a raw null-violation as a 502 instead of being
 		// told which field they left out.
+		EntryUnits:   []handlers.EntryUnitSpec{handlers.OdoEntryUnits("odometerStart", "odometerEnd")},
 		BeforeCreate: handlers.TripBeforeCreate(repo),
 		BeforeUpdate: handlers.TripBeforeUpdate(repo),
 	}).Register(api, "/trips")

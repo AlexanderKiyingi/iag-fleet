@@ -47,6 +47,7 @@ func NewFuelRequests(repo *store.Repository, bus *events.Bus, records *FuelRecor
 			Collection: repo.FuelRequests,
 			Entity:     "fuel_request",
 			IDPrefix:   "FREQ",
+			EntryUnits: []EntryUnitSpec{FuelEntryUnits("requestedLitres", "estUnitPrice")},
 		},
 		Repo:        repo,
 		Events:      bus,
