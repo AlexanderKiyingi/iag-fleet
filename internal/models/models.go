@@ -100,6 +100,12 @@ type Vehicle struct {
 	MechStatus         string   `json:"mechStatus"               db:"mech_status"`
 	Alert              string   `json:"alert,omitempty"          db:"alert"`
 	TankCapacityLitres *int     `json:"tankCapacityLitres,omitempty" db:"tank_capacity_litres"`
+	// MeterUnit and FuelUnit (0077) are the units this vehicle's screens read
+	// in: km or mi, L or gal. Odo, Fuel and every litres figure stay stored in
+	// km and L whatever these say; empty on a write keeps the stored value
+	// (km and L for a new vehicle).
+	MeterUnit string `json:"meterUnit,omitempty" db:"meter_unit"`
+	FuelUnit  string `json:"fuelUnit,omitempty"  db:"fuel_unit"`
 	// CostCenter is the finance bucket warehouse stock issues raised on this
 	// vehicle's maintenance WOs are costed to. Optional.
 	CostCenter string `json:"costCenter,omitempty" db:"cost_center"`
@@ -340,6 +346,11 @@ type FuelRecord struct {
 	AnomalyStatus  string         `json:"anomalyStatus,omitempty"  db:"anomaly_status"`
 	AnomalyHistory AnomalyHistory `json:"anomalyHistory"           db:"anomaly_history"`
 	FuelEventID    *int64         `json:"fuelEventId,omitempty"    db:"fuel_event_id"`
+	// Unit and OdoUnit are entry-only (never stored): the unit Litres and Odo
+	// were typed in (L or gal, km or mi). They are converted to L and km before
+	// the record is saved and cleared; empty means already L and km.
+	Unit    string `json:"unit,omitempty"    db:"-"`
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	// Record timestamps (0050). Written by the touch_row trigger, which fires
 	// after the statement's SET list and therefore wins over whatever the
 	// reflective UPDATE binds — created_at is immutable, updated_at always
@@ -388,6 +399,9 @@ type MaintenanceItem struct {
 	Workshop       string               `json:"workshop"            db:"workshop"`
 	Mechanic       string               `json:"mechanic,omitempty"  db:"mechanic"`
 	Odo            float64              `json:"odo"                 db:"odo"`
+	// OdoUnit is entry-only (never stored): the unit Odo was typed in, km or
+	// mi. Converted to km on write and cleared; empty means km.
+	OdoUnit        string               `json:"odoUnit,omitempty"   db:"-"`
 	NextDueKm      *float64             `json:"nextDueKm,omitempty" db:"next_due_km"`
 	Cost           float64              `json:"cost"                db:"cost"`
 	Parts          string               `json:"parts,omitempty"     db:"parts"`
@@ -428,12 +442,16 @@ type PartMovement struct {
 type PartMovements []PartMovement
 
 type Part struct {
-	ID           string        `json:"id"               db:"id" dbcast:"uuid"`
-	Name         string        `json:"name"             db:"name"`
-	Category     string        `json:"category"         db:"category"`
-	SKU          string        `json:"sku"              db:"sku"`
-	Stock        int           `json:"stock"            db:"stock"`
-	ReorderPoint int           `json:"reorderPoint"     db:"reorder_point"`
+	ID       string `json:"id"               db:"id" dbcast:"uuid"`
+	Name     string `json:"name"             db:"name"`
+	Category string `json:"category"         db:"category"`
+	SKU      string `json:"sku"              db:"sku"`
+	// Stock and ReorderPoint are in Uom and may hold fractions (0077).
+	Stock        float64 `json:"stock"            db:"stock"`
+	ReorderPoint float64 `json:"reorderPoint"     db:"reorder_point"`
+	// Uom is the part's unit, copied from Finance's item when the part follows
+	// it (0077). Empty means not set yet.
+	Uom          string        `json:"uom,omitempty"    db:"uom"`
 	ReorderQty   int           `json:"reorderQty"       db:"reorder_qty"`
 	UnitCost     float64       `json:"unitCost"         db:"unit_cost"`
 	Location     string        `json:"location,omitempty" db:"location"`
@@ -525,6 +543,9 @@ type Trip struct {
 	// with. Pointers so "not recorded" stays distinct from a genuine 0.
 	OdometerStart *float64 `json:"odometerStart,omitempty" db:"odometer_start"`
 	OdometerEnd   *float64 `json:"odometerEnd,omitempty"   db:"odometer_end"`
+	// OdoUnit is entry-only (never stored): the unit the two readings were
+	// typed in, km or mi. Converted to km on write and cleared; empty means km.
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	// Distribution fulfilment links (0068) — optional refs to packing / SCM order.
 	PackingListID string `json:"packingListId,omitempty" db:"packing_list_id"`
 	SalesOrderRef string `json:"salesOrderRef,omitempty" db:"sales_order_ref"`
@@ -712,6 +733,10 @@ type FuelRequest struct {
 	RequestedLitres float64 `json:"requestedLitres"          db:"requested_litres"`
 	EstUnitPrice    float64 `json:"estUnitPrice,omitempty"   db:"est_unit_price"`
 	EstTotal        float64 `json:"estTotal,omitempty"       db:"est_total"`
+	// Unit is entry-only (never stored): the unit RequestedLitres and
+	// EstUnitPrice were typed in, L or gal. Converted to litres on write and
+	// cleared; empty means litres.
+	Unit string `json:"unit,omitempty" db:"-"`
 	Station         string  `json:"station,omitempty"        db:"station"`
 	Purpose         string  `json:"purpose,omitempty"        db:"purpose"`
 	Urgency         string  `json:"urgency,omitempty"        db:"urgency"`
@@ -883,6 +908,9 @@ type VehicleInspection struct {
 	Kind          string            `json:"kind"                    db:"kind"`
 	Status        string            `json:"status"                  db:"status"`
 	Odo           float64           `json:"odo"                     db:"odo"`
+	// OdoUnit is entry-only (never stored): the unit Odo was typed in, km or
+	// mi. Converted to km on write and cleared; empty means km.
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	Location      string            `json:"location,omitempty"      db:"location"`
 	Results       InspectionResults `json:"results"                 db:"results"`
 	Defects       InspectionDefects `json:"defects"                 db:"defects"`
@@ -914,6 +942,10 @@ type PMSchedule struct {
 	IntervalKm         *float64 `json:"intervalKm,omitempty"       db:"interval_km"`
 	IntervalDays       *int     `json:"intervalDays,omitempty"     db:"interval_days"`
 	LastServiceOdo     *float64 `json:"lastServiceOdo,omitempty"   db:"last_service_odo"`
+	// OdoUnit is entry-only (km | mi): the unit LastServiceOdo was typed in.
+	// Converted to km on the way in and never stored. Intervals and next-due
+	// stay km (planning figures).
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	LastServiceDate    string   `json:"lastServiceDate,omitempty"  db:"last_service_date" dbcast:"date"`
 	NextDueKm          *float64 `json:"nextDueKm,omitempty"        db:"next_due_km"`
 	NextDueDate        string   `json:"nextDueDate,omitempty"      db:"next_due_date" dbcast:"date"`

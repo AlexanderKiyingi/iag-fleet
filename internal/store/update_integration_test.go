@@ -33,7 +33,7 @@ func TestIntegration_CollectionUpdateCommits(t *testing.T) {
 		t.Fatalf("Update: %v", err)
 	}
 	if updated.Stock != 2 || updated.Name != "Filter (renamed)" {
-		t.Fatalf("returned row = {stock:%d name:%q}, want {2 \"Filter (renamed)\"}", updated.Stock, updated.Name)
+		t.Fatalf("returned row = {stock:%v name:%q}, want {2 \"Filter (renamed)\"}", updated.Stock, updated.Name)
 	}
 
 	// The mutation must actually be committed, not just reflected in the
@@ -43,7 +43,7 @@ func TestIntegration_CollectionUpdateCommits(t *testing.T) {
 		t.Fatalf("Get after update: %v", err)
 	}
 	if got.Stock != 2 || got.Name != "Filter (renamed)" {
-		t.Fatalf("persisted row = {stock:%d name:%q}, want the update to have committed", got.Stock, got.Name)
+		t.Fatalf("persisted row = {stock:%v name:%q}, want the update to have committed", got.Stock, got.Name)
 	}
 
 	// The connection must be reusable straight afterwards; a leaked Rows would

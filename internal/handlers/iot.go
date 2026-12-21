@@ -137,6 +137,10 @@ type createDeviceBody struct {
 	FuelIOID   *uint16  `json:"fuelIoId"`
 	FuelScale  *float64 `json:"fuelScale"`
 	FuelOffset *float64 `json:"fuelOffset"`
+	// FuelLevelUnit (0077): whether the tracker reports the tank as a
+	// percentage ("pct") or litres ("L"). Empty/omitted leaves it unset, which
+	// keeps the old behaviour (a percentage).
+	FuelLevelUnit *string `json:"fuelLevelUnit"`
 }
 
 // validateFuelSensor rejects a mapping the database CHECK would reject anyway,
@@ -179,6 +183,12 @@ func (h *IoT) createDevice(c *gin.Context) {
 		return
 	}
 
+	levelUnit, err := parseFuelLevelUnit(body.FuelLevelUnit)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
 	created, err := h.Store.CreateDevice(c.Request.Context(), iot.CreateDeviceInput{
 		Serial:     body.Serial,
 		Label:      body.Label,
@@ -195,8 +205,17 @@ func (h *IoT) createDevice(c *gin.Context) {
 		respondIotError(c, err)
 		return
 	}
+	if levelUnit != "" && h.Repo != nil {
+		if err := h.Repo.SetDeviceFuelLevelUnit(c.Request.Context(), created.ID, levelUnit); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
 	// `apiKey` is the only time the plaintext is ever exposed.
-	c.JSON(http.StatusCreated, created)
+	c.JSON(http.StatusCreated, struct {
+		*iot.CreatedDevice
+		FuelLevelUnit string `json:"fuelLevelUnit"`
+	}{created, levelUnit})
 }
 
 // listDeviceItem is the wire shape for GET /api/iot/devices (includes optional plate).
@@ -210,6 +229,9 @@ type listDeviceItem struct {
 	// reports" and is only diagnosable from gateway logs.
 	ExpectedProtocol string `json:"expectedProtocol,omitempty"`
 	ProtocolMismatch bool   `json:"protocolMismatch,omitempty"`
+	// FuelLevelUnit is how this tracker reports the tank: "pct", "L" or empty
+	// (not set: read as a percentage). Migration 0077.
+	FuelLevelUnit string `json:"fuelLevelUnit"`
 }
 
 func (h *IoT) listDevices(c *gin.Context) {
@@ -232,12 +254,19 @@ func (h *IoT) listDevices(c *gin.Context) {
 		}
 	}
 
+	levelBy := map[int64]string{}
+	if h.Repo != nil {
+		if m, err := h.Repo.DeviceFuelLevelUnits(ctx); err == nil {
+			levelBy = m
+		}
+	}
 	out := make([]listDeviceItem, 0, len(ds))
 	for _, d := range ds {
 		expected := catalogProtocol(d.Brand, d.Model)
 		out = append(out, listDeviceItem{
 			Device:           d,
 			VehiclePlate:     plateBy[d.VehicleID],
+			FuelLevelUnit:    levelBy[d.ID],
 			ExpectedProtocol: expected,
 			// Only a device that has actually spoken can contradict the
 			// catalogue; an empty Protocol means "not seen yet", not "wrong".
@@ -258,7 +287,37 @@ func (h *IoT) getDevice(c *gin.Context) {
 		respondIotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, d)
+	c.JSON(http.StatusOK, h.withFuelLevelUnit(c.Request.Context(), d))
+}
+
+// deviceWithUnit is a tracker plus how it reports its fuel reading.
+type deviceWithUnit struct {
+	*iot.Device
+	FuelLevelUnit string `json:"fuelLevelUnit"`
+}
+
+func (h *IoT) withFuelLevelUnit(ctx context.Context, d *iot.Device) deviceWithUnit {
+	out := deviceWithUnit{Device: d}
+	if h.Repo != nil && d != nil {
+		if m, err := h.Repo.DeviceFuelLevelUnits(ctx); err == nil {
+			out.FuelLevelUnit = m[d.ID]
+		}
+	}
+	return out
+}
+
+// parseFuelLevelUnit reads the optional fuelLevelUnit of a device body: nil or
+// "" is not set; "%", "pct" and "percent" mean a percentage; "L" and "litres"
+// mean litres. Anything else is refused with a sentence.
+func parseFuelLevelUnit(in *string) (string, error) {
+	if in == nil {
+		return "", nil
+	}
+	code, err := normaliseUnit(*in, store.FuelLevelPercent, store.FuelLevelLitres)
+	if err != nil {
+		return "", fmt.Errorf("fuelLevelUnit must be %% (pct) or L: %w", err)
+	}
+	return code, nil
 }
 
 type updateDeviceBody struct {
@@ -276,6 +335,8 @@ type updateDeviceBody struct {
 	FuelIOID   *uint16  `json:"fuelIoId"`
 	FuelScale  *float64 `json:"fuelScale"`
 	FuelOffset *float64 `json:"fuelOffset"`
+	// FuelLevelUnit: see createDeviceBody. "" clears it.
+	FuelLevelUnit *string `json:"fuelLevelUnit"`
 }
 
 func (h *IoT) updateDevice(c *gin.Context) {
@@ -323,6 +384,12 @@ func (h *IoT) updateDevice(c *gin.Context) {
 		return
 	}
 
+	levelUnit, err := parseFuelLevelUnit(body.FuelLevelUnit)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
 	d, err := h.Store.UpdateDevice(c.Request.Context(), id, iot.UpdateDeviceInput{
 		Label:      body.Label,
 		VehicleID:  body.VehicleID,
@@ -338,7 +405,13 @@ func (h *IoT) updateDevice(c *gin.Context) {
 		respondIotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, d)
+	if body.FuelLevelUnit != nil && h.Repo != nil {
+		if err := h.Repo.SetDeviceFuelLevelUnit(c.Request.Context(), id, levelUnit); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
+	c.JSON(http.StatusOK, h.withFuelLevelUnit(c.Request.Context(), d))
 }
 
 func (h *IoT) deleteDevice(c *gin.Context) {

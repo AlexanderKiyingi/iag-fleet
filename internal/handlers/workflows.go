@@ -9,9 +9,11 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/alvor-technologies/iag-platform-go/uom"
 	"github.com/gin-gonic/gin"
 	"github.com/iag/fleet-iot/iot"
 	"github.com/iag/fleet-tool/backend/internal/auth"
@@ -1464,28 +1466,28 @@ func (w *Workflows) partAdjustStock(c *gin.Context) {
 		Note:     body.Note,
 	}
 
-	var overdrawShort int // requested-minus-available on an "out" that exceeded stock
+	var overdrawShort float64 // requested-minus-available on an "out" that exceeded stock
 	updated, err := w.Repo.Parts.Update(ctx, id, func(p *models.Part) {
 		switch body.Type {
 		case "in":
-			p.Stock += int(body.Qty)
+			p.Stock = uom.Round(p.Stock+body.Qty, 3)
 			if body.UnitCost > 0 {
 				p.UnitCost = body.UnitCost
 			}
 		case "out":
-			req := int(body.Qty)
+			req := uom.Round(body.Qty, 3)
 			if req > p.Stock {
 				// The workshop floor doesn't always reconcile same-day, so an
 				// over-draw still clamps to zero — but it is recorded on the
 				// ledger movement (and logged below) instead of being silent.
-				overdrawShort = req - p.Stock
-				mv.Note = fmt.Sprintf("%s [overdraw: requested %d, on-hand %d, clamped to 0]", body.Note, req, p.Stock)
+				overdrawShort = uom.Round(req-p.Stock, 3)
+				mv.Note = fmt.Sprintf("%s [overdraw: requested %s, on-hand %s, clamped to 0]", body.Note, fmtQty(req), fmtQty(p.Stock))
 				p.Stock = 0
 			} else {
-				p.Stock = p.Stock - req
+				p.Stock = uom.Round(p.Stock-req, 3)
 			}
 		case "adjust":
-			p.Stock = int(body.Qty)
+			p.Stock = uom.Round(body.Qty, 3)
 		}
 		p.Movements = append(p.Movements, mv)
 		day := movementDate(when)
@@ -1792,17 +1794,17 @@ func (w *Workflows) maintenanceComplete(c *gin.Context) {
 			}
 			// Best-effort flag: the decrement clamps at zero (workshop reality), so
 			// surface an over-draw instead of losing it silently.
-			var onHand int
-			if scanErr := tx.QueryRow(ctx, `SELECT stock FROM parts WHERE id = $1`, ln.PartID).Scan(&onHand); scanErr == nil && onHand < int(ln.Qty) {
+			var onHand float64
+			if scanErr := tx.QueryRow(ctx, `SELECT stock FROM parts WHERE id = $1`, ln.PartID).Scan(&onHand); scanErr == nil && onHand < ln.Qty {
 				slog.Warn("part stock overdraw clamped during WO completion",
-					"wo", id, "part", ln.PartID, "requested", int(ln.Qty), "onHand", onHand)
+					"wo", id, "part", ln.PartID, "requested", ln.Qty, "onHand", onHand)
 			}
 			tag, err := tx.Exec(ctx,
 				`UPDATE parts
 				    SET stock = GREATEST(stock - $2, 0),
 				        movements = movements || $3::jsonb
 				  WHERE id = $1`,
-				ln.PartID, int(ln.Qty), mvJSON,
+				ln.PartID, ln.Qty, mvJSON,
 			)
 			if err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("line %d: %v", i, err)})
@@ -2093,3 +2095,6 @@ func bindOptionalJSON(c *gin.Context, out any) error {
 	}
 	return json.Unmarshal(raw, out)
 }
+
+// fmtQty prints a quantity without trailing zeros: 12, 2.5, 0.125.
+func fmtQty(q float64) string { return strconv.FormatFloat(q, 'f', -1, 64) }

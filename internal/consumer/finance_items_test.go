@@ -9,8 +9,14 @@ import (
 )
 
 type fakeApplier struct {
-	got []store.FinanceItem
-	err error
+	got     []store.FinanceItem
+	changes []store.BaseUnitChange
+	err     error
+}
+
+func (f *fakeApplier) ApplyBaseUnitChange(_ context.Context, ch store.BaseUnitChange) (string, error) {
+	f.changes = append(f.changes, ch)
+	return store.BaseUnitApplied, f.err
 }
 
 func (f *fakeApplier) ApplyFinanceItem(_ context.Context, fi store.FinanceItem) (string, error) {
@@ -63,4 +69,21 @@ func TestFinanceItemsHandle(t *testing.T) {
 			t.Fatalf("cfg %+v", c.cfg)
 		}
 	})
+}
+
+// base_unit_changed goes to its own handler and never to the plain item apply.
+func TestFinanceItemsBaseUnitChanged(t *testing.T) {
+	const id = "7d4f8a1e-2b3c-4d5e-8f90-112233445566"
+	a := &fakeApplier{}
+	c := NewFinanceItems(Config{}, a)
+	ok := `{"id":"e1","type":"finance.stock_item.base_unit_changed","data":{"id":"` + id + `","code":"OIL","uom":"bag","change_id":"c1","old_uom":"kg","new_uom":"bag","old_per_new":60}}`
+	bad := `{"id":"e2","type":"finance.stock_item.base_unit_changed","data":{"id":"` + id + `","code":"OIL","uom":"bag"}}`
+	for _, m := range []string{ok, bad} {
+		if err := c.handle(context.Background(), []byte(m)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(a.got) != 0 || len(a.changes) != 1 || a.changes[0].QtyFactor != 1.0/60 {
+		t.Fatalf("plain %+v changes %+v", a.got, a.changes)
+	}
 }

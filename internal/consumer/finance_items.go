@@ -17,6 +17,7 @@ const TopicFinance = "iag.finance"
 // financeItemApplier is the slice of the repository the finance consumer needs.
 type financeItemApplier interface {
 	ApplyFinanceItem(ctx context.Context, fi store.FinanceItem) (string, error)
+	ApplyBaseUnitChange(ctx context.Context, ch store.BaseUnitChange) (string, error)
 }
 
 // FinanceItems makes fleet's parts follow finance's stock item master
@@ -89,6 +90,10 @@ func (f *FinanceItems) handle(ctx context.Context, value []byte) error {
 		slog.Warn("fleet finance item consumer: undecodable message; skipping", "err", err)
 		return nil
 	}
+	if env.Type == store.FinanceBaseUnitChanged {
+		// Before the plain item events: this one rescales.
+		return f.handleBaseUnitChanged(ctx, env)
+	}
 	if !store.IsFinanceItemEvent(env.Type) {
 		return nil
 	}
@@ -105,5 +110,24 @@ func (f *FinanceItems) handle(ctx context.Context, value []byte) error {
 		return err
 	}
 	slog.Debug("finance item applied to parts", "code", fi.Code, "outcome", outcome)
+	return nil
+}
+
+// handleBaseUnitChanged rescales one part for finance's base unit change. The
+// change_id makes a replay a no-op; a malformed event is dropped.
+func (f *FinanceItems) handleBaseUnitChanged(ctx context.Context, env platformEvent) error {
+	ch, err := store.ParseBaseUnitChange(env.Data)
+	if err != nil {
+		if errors.Is(err, store.ErrInvalidFinanceItem) {
+			slog.Warn("fleet finance item consumer: dropping malformed base unit change", "id", env.ID, "err", err)
+			return nil
+		}
+		return err
+	}
+	outcome, err := f.parts.ApplyBaseUnitChange(ctx, ch)
+	if err != nil {
+		return err
+	}
+	slog.Info("finance base unit change applied to parts", "code", ch.Item.Code, "change", ch.ChangeID, "outcome", outcome)
 	return nil
 }

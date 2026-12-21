@@ -39,6 +39,10 @@ func (h *Inspections) Register(rg *gin.RouterGroup) {
 		ServerOwnedFields: map[string]string{
 			"status": "POST /api/inspections/:id/submit",
 		},
+		// The odometer may be typed in miles (odoUnit); stored in km.
+		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odo")},
+		BeforeCreate: InspectionUnitsHook,
+		BeforeUpdate: InspectionUnitsHook,
 	}
 	ins.Register(rg, "/inspections")
 

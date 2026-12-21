@@ -115,3 +115,98 @@ func TestIntegration_ApplyFinanceItem(t *testing.T) {
 		t.Fatalf("duplicate flags = %v", dup)
 	}
 }
+
+// Units of measure (0077): stock keeps fractions, the part follows finance's
+// unit, and a vehicle starts in km and L.
+func TestIntegration_PartsDecimalsAndUom(t *testing.T) {
+	pool, done := testdb.Pool(t)
+	defer done()
+	ctx := context.Background()
+	repo := NewRepository(pool)
+
+	const pid = "55555555-5555-4555-8555-555555555555"
+	const fid = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	if _, err := repo.Parts.Add(ctx, models.Part{ID: pid, Name: "Hydraulic oil", Category: "Fluids", SKU: "HYD-1", Stock: 12.5, ReorderPoint: 2.25}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Parts.Get(ctx, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Stock != 12.5 || got.ReorderPoint != 2.25 || got.Uom != "" {
+		t.Fatalf("stored %+v", got)
+	}
+
+	// Following finance copies the unit; an event without one leaves it.
+	fi, err := ParseFinanceItem(map[string]any{"id": fid, "code": "HYD-1", "name": "Hydraulic oil", "status": "active", "uom": "L"})
+	if err != nil || fi.Uom != "L" {
+		t.Fatalf("parse: %+v %v", fi, err)
+	}
+	if out, err := repo.ApplyFinanceItem(ctx, fi); err != nil || out != FinancePartLinked {
+		t.Fatalf("apply: %q %v", out, err)
+	}
+	if got, _ = repo.Parts.Get(ctx, pid); got.Uom != "L" || got.Stock != 12.5 {
+		t.Fatalf("after link %+v", got)
+	}
+	fi.Uom = ""
+	if _, err := repo.ApplyFinanceItem(ctx, fi); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = repo.Parts.Get(ctx, pid); got.Uom != "L" {
+		t.Fatalf("empty unit overwrote: %+v", got)
+	}
+	fi.Uom = "gal"
+	if _, err := repo.ApplyFinanceItem(ctx, fi); err != nil {
+		t.Fatal(err)
+	}
+	// A plain update with another unit is not followed: stock is in the stored
+	// unit, and only base_unit_changed rescales (see base_unit_change.go).
+	if got, _ = repo.Parts.Get(ctx, pid); got.Uom != "L" || got.Stock != 12.5 {
+		t.Fatalf("plain unit change relabelled the part: %+v", got)
+	}
+
+	// Re-running the migration's guarded steps is a no-op (idempotent).
+	if _, err := pool.Exec(ctx, `ALTER TABLE parts ADD COLUMN IF NOT EXISTS uom TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIntegration_VehicleAndDeviceUnitDefaults(t *testing.T) {
+	pool, done := testdb.Pool(t)
+	defer done()
+	ctx := context.Background()
+	repo := NewRepository(pool)
+
+	// A vehicle written without units (an older writer) is stored as km and L.
+	const vid = "66666666-6666-4666-8666-666666666666"
+	if _, err := repo.Vehicles.Add(ctx, models.Vehicle{ID: vid, Plate: "UAA 001A", Type: "truck", Status: "idle"}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := repo.Vehicles.Get(ctx, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.MeterUnit != "" && v.MeterUnit != "km" || v.FuelUnit != "" && v.FuelUnit != "L" {
+		t.Fatalf("units %q %q", v.MeterUnit, v.FuelUnit)
+	}
+	if _, err := repo.Vehicles.Update(ctx, vid, func(v *models.Vehicle) { v.MeterUnit, v.FuelUnit = "mi", "gal" }); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ = repo.Vehicles.Get(ctx, vid); v.MeterUnit != "mi" || v.FuelUnit != "gal" {
+		t.Fatalf("units not kept: %q %q", v.MeterUnit, v.FuelUnit)
+	}
+	var dev int64
+	if err := pool.QueryRow(ctx, `INSERT INTO iot_devices (serial) VALUES ('UOM-1') RETURNING id`).Scan(&dev); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetDeviceFuelLevelUnit(ctx, dev, "gal"); err == nil {
+		t.Error("gal accepted as a tracker unit")
+	}
+	if err := repo.SetDeviceFuelLevelUnit(ctx, dev, FuelLevelLitres); err != nil {
+		t.Fatal(err)
+	}
+	units, err := repo.DeviceFuelLevelUnits(ctx)
+	if err != nil || units[dev] != "L" {
+		t.Fatalf("units %v %v", units, err)
+	}
+}

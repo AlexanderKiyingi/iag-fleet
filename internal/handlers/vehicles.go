@@ -31,9 +31,15 @@ func NewVehicleResource(repo *store.Repository, bus *events.Bus) *Resource[model
 		},
 	}
 	r.BeforeCreate = func(c *gin.Context, item *models.Vehicle) error {
+		if err := fixVehicleUnits(c.Request.Context(), repo, item); err != nil {
+			return err
+		}
 		return validateVehicleDriver(c.Request.Context(), repo, item)
 	}
 	r.BeforeUpdate = func(c *gin.Context, item *models.Vehicle) error {
+		if err := fixVehicleUnits(c.Request.Context(), repo, item); err != nil {
+			return err
+		}
 		return validateVehicleDriver(c.Request.Context(), repo, item)
 	}
 	r.BeforeDelete = func(ctx context.Context, id string) error {

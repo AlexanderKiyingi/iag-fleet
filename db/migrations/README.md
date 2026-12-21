@@ -101,3 +101,14 @@ when the deploy order can be guaranteed.
 
 Numbers `0041`–`0043` were taken by other in-flight work after the revert freed
 them, which is why this file jumps to `0044`.
+
+`0077` changes `parts.stock` and `parts.reorder_point` from INTEGER to
+NUMERIC(18,3). Every existing whole number converts exactly, the guard skips the
+change when it already ran, and the API still returns JSON numbers (a whole
+quantity reads `12`, not `"12.000"`). It also adds `parts.uom`, the vehicle
+`meter_unit` / `fuel_unit` and the tracker `fuel_level_unit`; all default to the
+behaviour before the migration. Migrate first, then start the API (the new model
+fields read the new columns).
+
+`0078` adds `part_base_unit_changes`, the ledger that makes Finance's
+`finance.stock_item.base_unit_changed` apply once per `change_id`. Additive.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/iag/fleet-tool/backend/internal/events"
@@ -339,7 +340,7 @@ func (p *Producer) collectSignals(ctx context.Context) ([]signal, error) {
 					RefID:    prt.ID,
 					Severity: "warn",
 					Title:    "Low stock · " + prt.Name,
-					Body:     fmt.Sprintf("SKU %s · %d left", prt.SKU, prt.Stock),
+					Body:     fmt.Sprintf("SKU %s · %s left", prt.SKU, strconv.FormatFloat(prt.Stock, 'f', -1, 64)),
 					Href:     "/inventory",
 				})
 			}

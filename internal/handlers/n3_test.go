@@ -43,7 +43,7 @@ func TestIntegration_PartOverdrawFlagged(t *testing.T) {
 		t.Fatalf("get part: %v", err)
 	}
 	if p.Stock != 0 {
-		t.Fatalf("stock = %d, want clamped to 0", p.Stock)
+		t.Fatalf("stock = %v, want clamped to 0", p.Stock)
 	}
 	if len(p.Movements) == 0 || !strings.Contains(p.Movements[len(p.Movements)-1].Note, "overdraw") {
 		t.Fatalf("expected overdraw note on the movement, got %+v", p.Movements)

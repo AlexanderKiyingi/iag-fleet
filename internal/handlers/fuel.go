@@ -29,6 +29,8 @@ func NewFuelRecords(repo *store.Repository, bus *events.Bus) *FuelRecords {
 			Collection: repo.Fuel,
 			Entity:     "fuel_record",
 			IDPrefix:   "FUEL",
+			// Litres may be typed in gallons (unit) and the odometer in miles.
+			EntryUnits: []EntryUnitSpec{FuelEntryUnits("litres", "unitPrice"), OdoEntryUnits("odo")},
 		},
 		Events: bus,
 	}
@@ -144,6 +146,10 @@ func (f *FuelRecords) bulkCreate(c *gin.Context) {
 		})
 		accum := append([]models.FuelRecord(nil), existingByVeh[batch[0].VehicleID]...)
 		for _, rec := range batch {
+			if err := applyFuelEntryUnits(rec); err != nil {
+				respondMutationError(c, err)
+				return
+			}
 			if err := validateFuelValues(rec); err != nil {
 				respondMutationError(c, err)
 				return
@@ -219,6 +225,14 @@ func (f *FuelRecords) patch(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	// A unit applies to the value sent with it; when the value is not part of
+	// this patch the stored figure is already L / km and must not be converted.
+	if merged.Litres == existing.Litres {
+		merged.Unit = ""
+	}
+	if merged.Odo == existing.Odo {
+		merged.OdoUnit = ""
 	}
 	if err := validateFuelRecord(ctx, f.inner.Repo, &merged, id); err != nil {
 		respondMutationError(c, err)
