@@ -37,6 +37,7 @@ type FinanceItem struct {
 	Code   string // becomes the part's sku
 	Name   string
 	Status string // draft | active | retired
+	Uom    string // finance's base unit ("uom" in the event); '' when the event carries none
 }
 
 // ParseFinanceItem reads a finance.stock_item.* payload. An event with no valid
@@ -47,7 +48,7 @@ func ParseFinanceItem(data map[string]any) (FinanceItem, error) {
 	if err != nil {
 		return FinanceItem{}, fmt.Errorf("%w: no valid id", ErrInvalidFinanceItem)
 	}
-	fi := FinanceItem{ID: id.String(), Code: str("code"), Name: str("name"), Status: strings.ToLower(str("status"))}
+	fi := FinanceItem{ID: id.String(), Code: str("code"), Name: str("name"), Status: strings.ToLower(str("status")), Uom: str("uom")}
 	if fi.Code == "" {
 		return FinanceItem{}, fmt.Errorf("%w: item %s has no code", ErrInvalidFinanceItem, fi.ID)
 	}
@@ -112,10 +113,12 @@ func (r *Repository) ApplyFinanceItem(ctx context.Context, fi FinanceItem) (stri
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE parts
-		   SET name = $2, finance_status = $3, finance_item_id = $4::uuid
+		   SET name = $2, finance_status = $3, finance_item_id = $4::uuid,
+		       uom = CASE WHEN $5 <> '' THEN $5 ELSE uom END
 		 WHERE id = $1::uuid
-		   AND (name, finance_status, finance_item_id) IS DISTINCT FROM ($2, $3, $4::uuid)`,
-		partID, fi.Name, fi.Status, fi.ID); err != nil {
+		   AND (name, finance_status, finance_item_id, uom)
+		       IS DISTINCT FROM ($2, $3, $4::uuid, CASE WHEN $5 <> '' THEN $5 ELSE uom END)`,
+		partID, fi.Name, fi.Status, fi.ID, fi.Uom); err != nil {
 		return "", err
 	}
 	tag, err := tx.Exec(ctx, `

@@ -63,7 +63,7 @@ func ReconcileWarehouseStock(ctx context.Context, pool *pgxpool.Pool, wh Warehou
 		}
 		tag, err := pool.Exec(ctx,
 			`UPDATE parts SET stock = $1, warehouse_synced_at = now() WHERE id = $2`,
-			int(total), p.id)
+			total, p.id)
 		if err != nil {
 			res.Errors++
 			slog.Warn("reconcile warehouse stock: update failed", "part", p.id, "err", err)

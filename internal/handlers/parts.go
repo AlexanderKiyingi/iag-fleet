@@ -40,20 +40,25 @@ func NewPartResource(repo *store.Repository, rules PartRules) *Resource[models.P
 			return errPartsCreatedInFinance
 		}
 		p.FinanceItemID, p.FinanceStatus = "", ""
+		p.Uom = normalisePartUom(p.Uom)
 		return nil
 	}
 	r.BeforeUpdate = func(c *gin.Context, p *models.Part) error {
-		if !rules.FollowFinance {
-			return nil
-		}
+		p.Uom = normalisePartUom(p.Uom)
 		stored, err := repo.Parts.Get(c.Request.Context(), p.ID)
 		if err != nil {
+			if !rules.FollowFinance {
+				return nil
+			}
 			return err
 		}
-		if stored.FinanceItemID == "" {
+		if p.Uom == "" {
+			p.Uom = stored.Uom // an older client that never sends the unit keeps it
+		}
+		if !rules.FollowFinance || stored.FinanceItemID == "" {
 			return nil
 		}
-		if p.Name != stored.Name || p.SKU != stored.SKU {
+		if p.Name != stored.Name || p.SKU != stored.SKU || (stored.Uom != "" && p.Uom != stored.Uom) {
 			return errPartOwnedByFinance
 		}
 		return nil

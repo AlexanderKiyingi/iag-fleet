@@ -211,7 +211,7 @@ func (c *Consumer) handleMovementPosted(ctx context.Context, data map[string]any
 		           ELSE warehouse_item_id END
 		 WHERE (warehouse_item_id = $2 AND $2 <> '')
 		    OR (sku = $3 AND $3 <> '')`,
-		int(total), itemID, sku)
+		total, itemID, sku)
 	if err != nil {
 		return err
 	}

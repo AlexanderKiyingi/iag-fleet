@@ -100,6 +100,12 @@ type Vehicle struct {
 	MechStatus         string   `json:"mechStatus"               db:"mech_status"`
 	Alert              string   `json:"alert,omitempty"          db:"alert"`
 	TankCapacityLitres *int     `json:"tankCapacityLitres,omitempty" db:"tank_capacity_litres"`
+	// MeterUnit and FuelUnit (0077) are the units this vehicle's screens read
+	// in: km or mi, L or gal. Odo, Fuel and every litres figure stay stored in
+	// km and L whatever these say; empty on a write keeps the stored value
+	// (km and L for a new vehicle).
+	MeterUnit string `json:"meterUnit,omitempty" db:"meter_unit"`
+	FuelUnit  string `json:"fuelUnit,omitempty"  db:"fuel_unit"`
 	// CostCenter is the finance bucket warehouse stock issues raised on this
 	// vehicle's maintenance WOs are costed to. Optional.
 	CostCenter string `json:"costCenter,omitempty" db:"cost_center"`
@@ -340,6 +346,11 @@ type FuelRecord struct {
 	AnomalyStatus  string         `json:"anomalyStatus,omitempty"  db:"anomaly_status"`
 	AnomalyHistory AnomalyHistory `json:"anomalyHistory"           db:"anomaly_history"`
 	FuelEventID    *int64         `json:"fuelEventId,omitempty"    db:"fuel_event_id"`
+	// Unit and OdoUnit are entry-only (never stored): the unit Litres and Odo
+	// were typed in (L or gal, km or mi). They are converted to L and km before
+	// the record is saved and cleared; empty means already L and km.
+	Unit    string `json:"unit,omitempty"    db:"-"`
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	// Record timestamps (0050). Written by the touch_row trigger, which fires
 	// after the statement's SET list and therefore wins over whatever the
 	// reflective UPDATE binds — created_at is immutable, updated_at always
@@ -428,12 +439,16 @@ type PartMovement struct {
 type PartMovements []PartMovement
 
 type Part struct {
-	ID           string        `json:"id"               db:"id" dbcast:"uuid"`
-	Name         string        `json:"name"             db:"name"`
-	Category     string        `json:"category"         db:"category"`
-	SKU          string        `json:"sku"              db:"sku"`
-	Stock        int           `json:"stock"            db:"stock"`
-	ReorderPoint int           `json:"reorderPoint"     db:"reorder_point"`
+	ID       string `json:"id"               db:"id" dbcast:"uuid"`
+	Name     string `json:"name"             db:"name"`
+	Category string `json:"category"         db:"category"`
+	SKU      string `json:"sku"              db:"sku"`
+	// Stock and ReorderPoint are in Uom and may hold fractions (0077).
+	Stock        float64 `json:"stock"            db:"stock"`
+	ReorderPoint float64 `json:"reorderPoint"     db:"reorder_point"`
+	// Uom is the part's unit, copied from Finance's item when the part follows
+	// it (0077). Empty means not set yet.
+	Uom          string        `json:"uom,omitempty"    db:"uom"`
 	ReorderQty   int           `json:"reorderQty"       db:"reorder_qty"`
 	UnitCost     float64       `json:"unitCost"         db:"unit_cost"`
 	Location     string        `json:"location,omitempty" db:"location"`

@@ -98,6 +98,11 @@ func LoadTelemetryLitres(ctx context.Context, repo *store.Repository, eventID in
 	if deltaLitres != nil && *deltaLitres > 0 {
 		return *deltaLitres
 	}
+	// A tracker set to report litres stores litres in the delta columns that
+	// are named for a percentage: no tank size needed, and none applied.
+	if deltaPct > 0 && vehicleID != "" && repo.VehicleFuelLevelUnit(ctx, vehicleID) == store.FuelLevelLitres {
+		return deltaPct
+	}
 	if deltaPct > 0 && vehicleID != "" {
 		if veh, err := repo.Vehicles.Get(ctx, vehicleID); err == nil && veh.TankCapacityLitres != nil {
 			return float64(*veh.TankCapacityLitres) * deltaPct / 100.0

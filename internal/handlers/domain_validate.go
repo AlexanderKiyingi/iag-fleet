@@ -173,6 +173,9 @@ func validateFuelValues(rec *models.FuelRecord) error {
 }
 
 func validateFuelRecord(ctx context.Context, repo *store.Repository, rec *models.FuelRecord, excludeID string) error {
+	if err := applyFuelEntryUnits(rec); err != nil {
+		return err
+	}
 	if err := validateFuelCardLink(ctx, repo, rec.FuelCardID, rec.VehicleID, rec.DriverID); err != nil {
 		return err
 	}
