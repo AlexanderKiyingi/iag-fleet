@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/alvor-technologies/iag-platform-go/uom"
 	"github.com/gin-gonic/gin"
+	"github.com/iag/fleet-tool/backend/internal/auth"
 	"github.com/iag/fleet-tool/backend/internal/models"
 	"github.com/iag/fleet-tool/backend/internal/store"
 )
@@ -127,4 +129,43 @@ func normalisePartUom(s string) string {
 		return code
 	}
 	return s
+}
+
+// GET /users/me/display-units returns how this user's screens show distance,
+// fuel and economy (defaults km, L, L_per_100km). Stored data never changes.
+func (p *Platform) getDisplayUnits(c *gin.Context) {
+	uid, ok := auth.ActorUserKey(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+		return
+	}
+	d, err := p.Repo.DisplayUnits.Get(c.Request.Context(), uid)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "load display units"})
+		return
+	}
+	c.JSON(http.StatusOK, d)
+}
+
+// PUT /users/me/display-units saves the caller's own choice only.
+func (p *Platform) putDisplayUnits(c *gin.Context) {
+	uid, ok := auth.ActorUserKey(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
+		return
+	}
+	d := store.DefaultDisplayUnits
+	if err := c.ShouldBindJSON(&d); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
+		return
+	}
+	if !d.Valid() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "distance must be km or mi, fuel L or gal, economy L_per_100km, km_per_L or mpg"})
+		return
+	}
+	if err := p.Repo.DisplayUnits.Put(c.Request.Context(), uid, d); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "save display units"})
+		return
+	}
+	c.JSON(http.StatusOK, d)
 }

@@ -93,6 +93,9 @@ type Repository struct {
 	// UserProfiles is the per-user editable profile (phone/department/bio/
 	// avatar). Like Notifications it's user-scoped, not domain-ID addressed.
 	UserProfiles *UserProfilesStore
+
+	// DisplayUnits is each user's km/mi, L/gal, economy display choice.
+	DisplayUnits *DisplayUnitsStore
 }
 
 // NewRepository wires every Collection to its Postgres table.
@@ -143,6 +146,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 
 		Notifications: &NotificationsStore{pool: pool},
 		UserProfiles:  &UserProfilesStore{pool: pool},
+		DisplayUnits:  &DisplayUnitsStore{pool: pool},
 	}
 }
 

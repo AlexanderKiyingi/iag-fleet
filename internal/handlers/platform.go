@@ -21,6 +21,8 @@ type Platform struct {
 func (p *Platform) Register(rg *gin.RouterGroup) {
 	rg.GET("/users/me", auth.RequireUser(), p.me)
 	rg.PUT("/users/me/profile", auth.RequireUser(), p.updateProfile)
+	rg.GET("/users/me/display-units", auth.RequireUser(), p.getDisplayUnits)
+	rg.PUT("/users/me/display-units", auth.RequireUser(), p.putDisplayUnits)
 }
 
 func (p *Platform) me(c *gin.Context) {
