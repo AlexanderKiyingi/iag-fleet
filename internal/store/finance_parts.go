@@ -111,6 +111,21 @@ func (r *Repository) ApplyFinanceItem(ctx context.Context, fi FinanceItem) (stri
 		return "", err
 	}
 
+	// Finance locks plain unit changes, so a different unit on a linked part
+	// means a base_unit_changed event was missed. Stock is in the stored unit:
+	// relabelling would misstate it, so the stored unit is kept. (An unset
+	// unit, or the first link of a part by SKU, still adopts finance's.)
+	if outcome == FinancePartUpdated && fi.Uom != "" {
+		var stored string
+		if err := tx.QueryRow(ctx, `SELECT uom FROM parts WHERE id = $1::uuid`, partID).Scan(&stored); err != nil {
+			return "", err
+		}
+		if stored = strings.TrimSpace(stored); stored != "" && !strings.EqualFold(stored, fi.Uom) {
+			slog.Warn("finance item base unit differs from the part's; kept — a base_unit_changed event was missed",
+				"code", fi.Code, "finance_uom", fi.Uom, "part_uom", stored)
+			fi.Uom = ""
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE parts
 		   SET name = $2, finance_status = $3, finance_item_id = $4::uuid,

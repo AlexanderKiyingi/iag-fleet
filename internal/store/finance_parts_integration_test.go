@@ -159,8 +159,10 @@ func TestIntegration_PartsDecimalsAndUom(t *testing.T) {
 	if _, err := repo.ApplyFinanceItem(ctx, fi); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = repo.Parts.Get(ctx, pid); got.Uom != "gal" {
-		t.Fatalf("finance change not followed: %+v", got)
+	// A plain update with another unit is not followed: stock is in the stored
+	// unit, and only base_unit_changed rescales (see base_unit_change.go).
+	if got, _ = repo.Parts.Get(ctx, pid); got.Uom != "L" || got.Stock != 12.5 {
+		t.Fatalf("plain unit change relabelled the part: %+v", got)
 	}
 
 	// Re-running the migration's guarded steps is a no-op (idempotent).

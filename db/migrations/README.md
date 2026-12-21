@@ -109,3 +109,6 @@ quantity reads `12`, not `"12.000"`). It also adds `parts.uom`, the vehicle
 `meter_unit` / `fuel_unit` and the tracker `fuel_level_unit`; all default to the
 behaviour before the migration. Migrate first, then start the API (the new model
 fields read the new columns).
+
+`0078` adds `part_base_unit_changes`, the ledger that makes Finance's
+`finance.stock_item.base_unit_changed` apply once per `change_id`. Additive.
