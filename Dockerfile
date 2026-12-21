@@ -103,7 +103,11 @@ FROM base AS fleet-iot-clone
 # Fleet handlers already write shape/vertices on upsert; a967f20 had no
 # those symbols, so standalone builds failed at compile time while the
 # monorepo target stayed green against edge/Fleet_IoT.
-ARG FLEET_IOT_REF=adc5ed6
+# Bumped to 0be8ead (iag-telemetry-gateway#10, units of measure): fuel events
+# read iot_devices.fuel_level_unit via FuelLevelUnits / AggregateDayWithUnit
+# (new SYMBOLS, so a stale pin fails at compile time). 0be8ead is the PR's
+# branch commit; once #10 merges, re-pin to the commit on main.
+ARG FLEET_IOT_REF=0be8ead
 ARG FLEET_IOT_REPO=https://github.com/AlexanderKiyingi/iag-telemetry-gateway.git
 RUN git clone --filter=blob:none --no-checkout "${FLEET_IOT_REPO}" "${FLEET_IOT_DEP}" \
     && cd "${FLEET_IOT_DEP}" \

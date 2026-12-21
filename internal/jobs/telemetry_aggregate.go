@@ -44,6 +44,13 @@ func AggregateTelemetry(ctx context.Context, store *iot.Store, bus *events.Bus, 
 	if err != nil {
 		return 0, 0, 0, err
 	}
+	// Each tracker's fuel level unit (pct or L; iot_devices.fuel_level_unit,
+	// migration 0077). Missing column or no setting = today's guess.
+	units, err := store.FuelLevelUnits(ctx, vehicleIDs)
+	if err != nil {
+		log.Printf("telemetry aggregate: fuel level units unavailable, using the default reading: %v", err)
+		units = map[string]string{}
+	}
 
 	for _, p := range pairs {
 		pings, err := store.PingsForDay(ctx, p.VehicleID, p.Day)
@@ -52,7 +59,7 @@ func AggregateTelemetry(ctx context.Context, store *iot.Store, bus *events.Bus, 
 			failed++
 			continue
 		}
-		res := iot.AggregateDay(p.VehicleID, p.Day, pings, caps[p.VehicleID])
+		res := iot.AggregateDayWithUnit(p.VehicleID, p.Day, pings, caps[p.VehicleID], units[p.VehicleID])
 		if err := store.UpsertDaily(ctx, res.Summary); err != nil {
 			log.Printf("  %s %s: upsert failed: %v", p.VehicleID, p.Day.Format(DayLayout), err)
 			failed++
