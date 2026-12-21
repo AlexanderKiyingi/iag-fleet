@@ -27,6 +27,8 @@ func (h *PMSchedules) Register(rg *gin.RouterGroup) {
 	res := Resource[models.PMSchedule, *models.PMSchedule]{
 		Repo: h.Repo, Collection: h.Repo.PMSchedules,
 		Entity: "pm_schedule", IDPrefix: "PM",
+		// The last-service reading may be typed in miles (odoUnit); stored km.
+		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("lastServiceOdo")},
 		BeforeCreate: h.validateAndRecompute,
 		BeforeUpdate: h.validateAndRecompute,
 	}
@@ -59,6 +61,9 @@ func (h *PMSchedules) Register(rg *gin.RouterGroup) {
 // fields (no path params), which is what makes it safe to run per row in a
 // batch.
 func (h *PMSchedules) validateAndRecompute(c *gin.Context, item *models.PMSchedule) error {
+	if err := applyPMEntryUnits(item); err != nil {
+		return err
+	}
 	if err := validatePMSchedule(c.Request.Context(), h.Repo, item); err != nil {
 		return err
 	}

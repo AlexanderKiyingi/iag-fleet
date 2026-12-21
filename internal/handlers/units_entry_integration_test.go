@@ -110,6 +110,30 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 		t.Errorf("end-only patch: %d start %v end %v, want 1609.3 / 1641.5 (%s)", w.Code, got.OdometerStart, got.OdometerEnd, w.Body.String())
 	}
 
+	// PM last-service reading typed in miles: stored km, next due computed in km.
+	pmh := &PMSchedules{Repo: repo}
+	pm := &Resource[models.PMSchedule, *models.PMSchedule]{
+		Repo: repo, Collection: repo.PMSchedules, Entity: "pm_schedule", IDPrefix: "PM",
+		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("lastServiceOdo")}, // as pm.go
+		BeforeCreate: pmh.validateAndRecompute, BeforeUpdate: pmh.validateAndRecompute,
+	}
+	c, w = entryCtx(http.MethodPost, "/api/pm-schedules", map[string]any{"vehicleId": v.ID, "name": "Oil 5000",
+		"serviceType": models.PMServiceTypes[0], "intervalKm": 5000, "lastServiceOdo": 100, "odoUnit": "mi", "active": true}, "")
+	pm.create(c)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("pm create: %d %s", w.Code, w.Body.String())
+	}
+	var sched models.PMSchedule
+	_ = json.Unmarshal(w.Body.Bytes(), &sched)
+	if sched.LastServiceOdo == nil || !near(*sched.LastServiceOdo, 160.9, 0.06) || sched.NextDueKm == nil || !near(*sched.NextDueKm, 5160.9, 0.06) {
+		t.Errorf("pm last/next = %v / %v, want 160.9 / 5160.9 km", sched.LastServiceOdo, sched.NextDueKm)
+	}
+	c, w = entryCtx(http.MethodPatch, "/api/pm-schedules/"+sched.ID, map[string]any{"notes": "x", "odoUnit": "mi"}, sched.ID)
+	pm.patch(c)
+	if got, _ := repo.PMSchedules.Get(ctx, sched.ID); w.Code != http.StatusOK || got.LastServiceOdo == nil || !near(*got.LastServiceOdo, 160.9, 0.06) {
+		t.Errorf("pm unit-only patch: %d last %v, want 160.9 unchanged (%s)", w.Code, got.LastServiceOdo, w.Body.String())
+	}
+
 	fr := NewFuelRequests(repo, nil, nil, nil, config.Config{})
 	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
 		"requestedLitres": 10, "unit": "gal"}, "")

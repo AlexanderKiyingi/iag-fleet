@@ -942,6 +942,10 @@ type PMSchedule struct {
 	IntervalKm         *float64 `json:"intervalKm,omitempty"       db:"interval_km"`
 	IntervalDays       *int     `json:"intervalDays,omitempty"     db:"interval_days"`
 	LastServiceOdo     *float64 `json:"lastServiceOdo,omitempty"   db:"last_service_odo"`
+	// OdoUnit is entry-only (km | mi): the unit LastServiceOdo was typed in.
+	// Converted to km on the way in and never stored. Intervals and next-due
+	// stay km (planning figures).
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	LastServiceDate    string   `json:"lastServiceDate,omitempty"  db:"last_service_date" dbcast:"date"`
 	NextDueKm          *float64 `json:"nextDueKm,omitempty"        db:"next_due_km"`
 	NextDueDate        string   `json:"nextDueDate,omitempty"      db:"next_due_date" dbcast:"date"`

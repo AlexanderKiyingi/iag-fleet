@@ -132,6 +132,25 @@ func applyTripEntryUnits(t *models.Trip) error {
 	return nil
 }
 
+// applyPMEntryUnits converts a PM schedule's last-service reading typed in miles
+// to km (create and PUT; PATCH is converted before the merge, see
+// EntryUnitSpec) and clears the entry-only field.
+func applyPMEntryUnits(s *models.PMSchedule) error {
+	u, err := normaliseUnit(s.OdoUnit, unitKm, unitMi)
+	if err != nil {
+		return err
+	}
+	if u == unitMi && s.LastServiceOdo != nil {
+		km, err := odoToKm(*s.LastServiceOdo, u)
+		if err != nil {
+			return err
+		}
+		s.LastServiceOdo = &km
+	}
+	s.OdoUnit = ""
+	return nil
+}
+
 // applyFuelRequestEntryUnits converts requested litres typed in gallons to
 // litres, with the estimated price per unit converted to per litre so litres x
 // price still matches the estimate. No unit means litres, as before.
