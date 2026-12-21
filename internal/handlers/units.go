@@ -83,6 +83,80 @@ func applyFuelEntryUnits(rec *models.FuelRecord) error {
 	return nil
 }
 
+// odoToKm converts a meter reading typed in unit ("" or km, mi) to km.
+func odoToKm(v float64, unit string) (float64, error) {
+	u, err := normaliseUnit(unit, unitKm, unitMi)
+	if err != nil {
+		return 0, err
+	}
+	if u != unitMi {
+		return v, nil
+	}
+	km, err := uom.Default().ConvertValue(v, unitMi, unitKm)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", errInvalidUnit, err)
+	}
+	return uom.Round(km, 1), nil
+}
+
+// applyServiceEntryUnits converts a service record's odometer typed in miles to
+// km and clears the entry-only field. No unit means km, as before.
+func applyServiceEntryUnits(m *models.MaintenanceItem) error {
+	km, err := odoToKm(m.Odo, m.OdoUnit)
+	if err != nil {
+		return err
+	}
+	m.Odo, m.OdoUnit = km, ""
+	return nil
+}
+
+// applyTripEntryUnits converts a trip's start and end readings typed in miles to
+// km and clears the entry-only field. DistanceKm is the client's own sum of the
+// two, in km, and is not touched.
+func applyTripEntryUnits(t *models.Trip) error {
+	u, err := normaliseUnit(t.OdoUnit, unitKm, unitMi)
+	if err != nil {
+		return err
+	}
+	if u == unitMi {
+		for _, p := range []*float64{t.OdometerStart, t.OdometerEnd} {
+			if p == nil {
+				continue
+			}
+			if *p, err = odoToKm(*p, u); err != nil {
+				return err
+			}
+		}
+	}
+	t.OdoUnit = ""
+	return nil
+}
+
+// applyFuelRequestEntryUnits converts requested litres typed in gallons to
+// litres, with the estimated price per unit converted to per litre so litres x
+// price still matches the estimate. No unit means litres, as before.
+func applyFuelRequestEntryUnits(r *models.FuelRequest) error {
+	u, err := normaliseUnit(r.Unit, unitL, unitGal)
+	if err != nil {
+		return err
+	}
+	if u == unitGal {
+		cat := uom.Default()
+		l, err := cat.ConvertValue(r.RequestedLitres, unitGal, unitL)
+		if err != nil {
+			return fmt.Errorf("%w: %v", errInvalidUnit, err)
+		}
+		perL, err := cat.ConvertValue(1, unitGal, unitL)
+		if err != nil || perL <= 0 {
+			return fmt.Errorf("%w: gallons cannot be converted", errInvalidUnit)
+		}
+		r.RequestedLitres = uom.Round(l, 3)
+		r.EstUnitPrice = uom.Round(r.EstUnitPrice/perL, 4)
+	}
+	r.Unit = ""
+	return nil
+}
+
 // fixVehicleUnits validates a vehicle's display units and fills an empty one
 // from the stored vehicle (an old client's PUT never sends them) or the default
 // (km and L) for a new vehicle.
@@ -168,4 +242,19 @@ func (p *Platform) putDisplayUnits(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, d)
+}
+
+// MaintenanceUnitsHook is the BeforeCreate/BeforeUpdate step for service records.
+func MaintenanceUnitsHook(_ *gin.Context, m *models.MaintenanceItem) error {
+	return applyServiceEntryUnits(m)
+}
+
+// InspectionUnitsHook is the BeforeCreate/BeforeUpdate step for inspections.
+func InspectionUnitsHook(_ *gin.Context, v *models.VehicleInspection) error {
+	km, err := odoToKm(v.Odo, v.OdoUnit)
+	if err != nil {
+		return err
+	}
+	v.Odo, v.OdoUnit = km, ""
+	return nil
 }

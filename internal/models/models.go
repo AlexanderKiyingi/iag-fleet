@@ -399,6 +399,9 @@ type MaintenanceItem struct {
 	Workshop       string               `json:"workshop"            db:"workshop"`
 	Mechanic       string               `json:"mechanic,omitempty"  db:"mechanic"`
 	Odo            float64              `json:"odo"                 db:"odo"`
+	// OdoUnit is entry-only (never stored): the unit Odo was typed in, km or
+	// mi. Converted to km on write and cleared; empty means km.
+	OdoUnit        string               `json:"odoUnit,omitempty"   db:"-"`
 	NextDueKm      *float64             `json:"nextDueKm,omitempty" db:"next_due_km"`
 	Cost           float64              `json:"cost"                db:"cost"`
 	Parts          string               `json:"parts,omitempty"     db:"parts"`
@@ -540,6 +543,9 @@ type Trip struct {
 	// with. Pointers so "not recorded" stays distinct from a genuine 0.
 	OdometerStart *float64 `json:"odometerStart,omitempty" db:"odometer_start"`
 	OdometerEnd   *float64 `json:"odometerEnd,omitempty"   db:"odometer_end"`
+	// OdoUnit is entry-only (never stored): the unit the two readings were
+	// typed in, km or mi. Converted to km on write and cleared; empty means km.
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	// Distribution fulfilment links (0068) — optional refs to packing / SCM order.
 	PackingListID string `json:"packingListId,omitempty" db:"packing_list_id"`
 	SalesOrderRef string `json:"salesOrderRef,omitempty" db:"sales_order_ref"`
@@ -727,6 +733,10 @@ type FuelRequest struct {
 	RequestedLitres float64 `json:"requestedLitres"          db:"requested_litres"`
 	EstUnitPrice    float64 `json:"estUnitPrice,omitempty"   db:"est_unit_price"`
 	EstTotal        float64 `json:"estTotal,omitempty"       db:"est_total"`
+	// Unit is entry-only (never stored): the unit RequestedLitres and
+	// EstUnitPrice were typed in, L or gal. Converted to litres on write and
+	// cleared; empty means litres.
+	Unit string `json:"unit,omitempty" db:"-"`
 	Station         string  `json:"station,omitempty"        db:"station"`
 	Purpose         string  `json:"purpose,omitempty"        db:"purpose"`
 	Urgency         string  `json:"urgency,omitempty"        db:"urgency"`
@@ -898,6 +908,9 @@ type VehicleInspection struct {
 	Kind          string            `json:"kind"                    db:"kind"`
 	Status        string            `json:"status"                  db:"status"`
 	Odo           float64           `json:"odo"                     db:"odo"`
+	// OdoUnit is entry-only (never stored): the unit Odo was typed in, km or
+	// mi. Converted to km on write and cleared; empty means km.
+	OdoUnit string `json:"odoUnit,omitempty" db:"-"`
 	Location      string            `json:"location,omitempty"      db:"location"`
 	Results       InspectionResults `json:"results"                 db:"results"`
 	Defects       InspectionDefects `json:"defects"                 db:"defects"`

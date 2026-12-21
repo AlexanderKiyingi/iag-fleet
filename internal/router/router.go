@@ -189,6 +189,9 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 		ServerOwnedFields: map[string]string{
 			"status": "POST /api/maintenance/:id/complete or /advance-status",
 		},
+		// The odometer may be typed in miles (odoUnit); stored in km.
+		BeforeCreate: handlers.MaintenanceUnitsHook,
+		BeforeUpdate: handlers.MaintenanceUnitsHook,
 	}).Register(api, "/maintenance")
 
 	handlers.NewPartResource(repo, handlers.PartRules{

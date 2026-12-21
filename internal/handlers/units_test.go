@@ -104,3 +104,80 @@ func TestNormalisePartUom(t *testing.T) {
 		t.Errorf("fmtQty = %q", got)
 	}
 }
+
+func TestApplyServiceEntryUnits(t *testing.T) {
+	m := models.MaintenanceItem{Odo: 100, OdoUnit: "mi"}
+	if err := applyServiceEntryUnits(&m); err != nil || !near(m.Odo, 160.9, 0.06) || m.OdoUnit != "" {
+		t.Errorf("miles: %+v %v", m, err)
+	}
+	m = models.MaintenanceItem{Odo: 12345.6}
+	if err := applyServiceEntryUnits(&m); err != nil || m.Odo != 12345.6 {
+		t.Errorf("no unit changed the value: %+v %v", m, err)
+	}
+	m = models.MaintenanceItem{Odo: 5, OdoUnit: "km"}
+	if err := applyServiceEntryUnits(&m); err != nil || m.Odo != 5 {
+		t.Errorf("km changed the value: %+v %v", m, err)
+	}
+	for _, bad := range []string{"L", "gal", "furlongs"} {
+		m = models.MaintenanceItem{Odo: 1, OdoUnit: bad}
+		if err := applyServiceEntryUnits(&m); !errors.Is(err, errInvalidUnit) {
+			t.Errorf("%q: err = %v, want errInvalidUnit", bad, err)
+		}
+	}
+}
+
+func TestApplyTripEntryUnits(t *testing.T) {
+	s, e := 100.0, 150.0
+	tr := models.Trip{OdometerStart: &s, OdometerEnd: &e, OdoUnit: "miles"}
+	if err := applyTripEntryUnits(&tr); err != nil {
+		t.Fatal(err)
+	}
+	if !near(*tr.OdometerStart, 160.9, 0.06) || !near(*tr.OdometerEnd, 241.4, 0.06) || tr.OdoUnit != "" {
+		t.Errorf("miles: %v %v %q", *tr.OdometerStart, *tr.OdometerEnd, tr.OdoUnit)
+	}
+	// Missing readings stay missing; no unit leaves them alone.
+	tr = models.Trip{OdometerEnd: &e, OdoUnit: "mi"}
+	if err := applyTripEntryUnits(&tr); err != nil || tr.OdometerStart != nil {
+		t.Errorf("nil start: %+v %v", tr, err)
+	}
+	e = 150
+	tr = models.Trip{OdometerEnd: &e}
+	if err := applyTripEntryUnits(&tr); err != nil || *tr.OdometerEnd != 150 {
+		t.Errorf("no unit: %v", err)
+	}
+	tr = models.Trip{OdoUnit: "gal"}
+	if err := applyTripEntryUnits(&tr); !errors.Is(err, errInvalidUnit) {
+		t.Errorf("gal as odometer: %v", err)
+	}
+}
+
+func TestApplyFuelRequestEntryUnits(t *testing.T) {
+	r := models.FuelRequest{RequestedLitres: 10, EstUnitPrice: 3.785411784 * 2, Unit: "gal"}
+	if err := applyFuelRequestEntryUnits(&r); err != nil {
+		t.Fatal(err)
+	}
+	if !near(r.RequestedLitres, 37.854, 0.0006) || !near(r.EstUnitPrice, 2, 0.0001) || r.Unit != "" {
+		t.Errorf("gallons: %+v", r)
+	}
+	r = models.FuelRequest{RequestedLitres: 40.5, EstUnitPrice: 5000}
+	if err := applyFuelRequestEntryUnits(&r); err != nil || r.RequestedLitres != 40.5 || r.EstUnitPrice != 5000 {
+		t.Errorf("no unit: %+v %v", r, err)
+	}
+	for _, bad := range []string{"kg", "mi", "bananas"} {
+		r = models.FuelRequest{RequestedLitres: 1, Unit: bad}
+		if err := applyFuelRequestEntryUnits(&r); !errors.Is(err, errInvalidUnit) {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+}
+
+func TestInspectionUnitsHook(t *testing.T) {
+	v := models.VehicleInspection{Odo: 100, OdoUnit: "mi"}
+	if err := InspectionUnitsHook(nil, &v); err != nil || !near(v.Odo, 160.9, 0.06) || v.OdoUnit != "" {
+		t.Errorf("miles: %+v %v", v, err)
+	}
+	v = models.VehicleInspection{Odo: 100, OdoUnit: "gal"}
+	if err := InspectionUnitsHook(nil, &v); !errors.Is(err, errInvalidUnit) {
+		t.Errorf("gal: %v", err)
+	}
+}

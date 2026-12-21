@@ -679,6 +679,9 @@ func normalizeTripKind(t *models.Trip) error {
 // vehicle is free on its date (pools.go).
 func TripBeforeCreate(repo *store.Repository) func(*gin.Context, *models.Trip) error {
 	return func(c *gin.Context, t *models.Trip) error {
+		if err := applyTripEntryUnits(t); err != nil {
+			return err
+		}
 		if err := RequireTripRefs(c, t); err != nil {
 			return err
 		}
@@ -690,6 +693,9 @@ func TripBeforeCreate(repo *store.Repository) func(*gin.Context, *models.Trip) e
 // again only when the vehicle, date, pool or override changed.
 func TripBeforeUpdate(repo *store.Repository) func(*gin.Context, *models.Trip) error {
 	return func(c *gin.Context, t *models.Trip) error {
+		if err := applyTripEntryUnits(t); err != nil {
+			return err
+		}
 		if err := RequireTripRefsOnUpdate(c, t); err != nil {
 			return err
 		}

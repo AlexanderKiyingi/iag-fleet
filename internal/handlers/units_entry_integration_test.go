@@ -1,0 +1,115 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/iag/fleet-tool/backend/internal/config"
+	"github.com/iag/fleet-tool/backend/internal/models"
+	"github.com/iag/fleet-tool/backend/internal/store"
+	"github.com/iag/fleet-tool/backend/internal/testdb"
+)
+
+func entryCtx(method, path string, body any, id string) (*gin.Context, *httptest.ResponseRecorder) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	raw, _ := json.Marshal(body)
+	c.Request = httptest.NewRequest(method, path, bytes.NewReader(raw))
+	c.Request.Header.Set("Content-Type", "application/json")
+	if id != "" {
+		c.Params = gin.Params{{Key: "id", Value: id}}
+	}
+	return c, w
+}
+
+// Service odometer and trip readings typed in miles are stored in km; an
+// unknown unit is a 400 and writes nothing.
+func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
+	pool, cleanup := testdb.Pool(t)
+	defer cleanup()
+	repo := store.NewRepository(pool)
+	ctx := context.Background()
+
+	v, err := repo.Vehicles.Add(ctx, remediationVehicle("ZZ UNITS 1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := repo.Drivers.Add(ctx, models.Driver{ID: uuid.NewString(), Name: "Units Driver", PermitExpiry: "2030-01-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mx := &Resource[models.MaintenanceItem, *models.MaintenanceItem]{
+		Repo: repo, Collection: repo.Maintenance, Entity: "maintenance_item", IDPrefix: "MX",
+		BeforeCreate: MaintenanceUnitsHook, BeforeUpdate: MaintenanceUnitsHook,
+	}
+	body := map[string]any{"vehicleId": v.ID, "date": "2026-12-01", "type": "Routine", "service": "Oil",
+		"status": "Scheduled", "priority": "Normal", "workshop": "Yard", "odo": 100, "odoUnit": "mi"}
+	c, w := entryCtx(http.MethodPost, "/api/maintenance", body, "")
+	mx.create(c)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	var made models.MaintenanceItem
+	_ = json.Unmarshal(w.Body.Bytes(), &made)
+	if !near(made.Odo, 160.9, 0.06) {
+		t.Errorf("stored odo = %v km, want 160.9", made.Odo)
+	}
+	c, w = entryCtx(http.MethodPatch, "/api/maintenance/"+made.ID, map[string]any{"odo": 200, "odoUnit": "mi"}, made.ID)
+	mx.patch(c)
+	got, _ := repo.Maintenance.Get(ctx, made.ID)
+	if w.Code != http.StatusOK || !near(got.Odo, 321.9, 0.06) {
+		t.Errorf("patch: %d odo %v want 321.9 (%s)", w.Code, got.Odo, w.Body.String())
+	}
+	c, w = entryCtx(http.MethodPatch, "/api/maintenance/"+made.ID, map[string]any{"odo": 5, "odoUnit": "L"}, made.ID)
+	mx.patch(c)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("bad unit: %d, want 400", w.Code)
+	}
+	if again, _ := repo.Maintenance.Get(ctx, made.ID); !near(again.Odo, 321.9, 0.06) {
+		t.Errorf("a refused unit still wrote: %v", again.Odo)
+	}
+
+	tr := &Resource[models.Trip, *models.Trip]{
+		Repo: repo, Collection: repo.Trips, Entity: "trip", IDPrefix: "TRP",
+		BeforeCreate: TripBeforeCreate(repo), BeforeUpdate: TripBeforeUpdate(repo),
+	}
+	c, w = entryCtx(http.MethodPost, "/api/trips", map[string]any{"vehicleId": v.ID, "driverId": d.ID,
+		"date": "2026-12-02", "status": "completed", "odometerStart": 1000, "odometerEnd": 1010, "odoUnit": "mi"}, "")
+	tr.create(c)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("trip create: %d %s", w.Code, w.Body.String())
+	}
+	var trip models.Trip
+	_ = json.Unmarshal(w.Body.Bytes(), &trip)
+	if trip.OdometerStart == nil || trip.OdometerEnd == nil || !near(*trip.OdometerStart, 1609.3, 0.06) || !near(*trip.OdometerEnd, 1625.4, 0.06) {
+		t.Errorf("trip odometers = %v %v km", trip.OdometerStart, trip.OdometerEnd)
+	}
+
+	fr := NewFuelRequests(repo, nil, nil, nil, config.Config{})
+	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
+		"requestedLitres": 10, "unit": "gal"}, "")
+	fr.inner.create(c)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("fuel request create: %d %s", w.Code, w.Body.String())
+	}
+	var req models.FuelRequest
+	_ = json.Unmarshal(w.Body.Bytes(), &req)
+	if !near(req.RequestedLitres, 37.854, 0.0006) {
+		t.Errorf("requested litres = %v, want 37.854", req.RequestedLitres)
+	}
+	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
+		"requestedLitres": 10, "unit": "kg"}, "")
+	fr.inner.create(c)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("fuel request bad unit: %d, want 400", w.Code)
+	}
+}
