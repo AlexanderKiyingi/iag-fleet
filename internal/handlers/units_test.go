@@ -171,6 +171,21 @@ func TestApplyFuelRequestEntryUnits(t *testing.T) {
 	}
 }
 
+func TestApplyFuelRequestEntryUnitsOdometer(t *testing.T) {
+	r := models.FuelRequest{RequestedLitres: 10, Odo: 100, OdoUnit: "mi"}
+	if err := applyFuelRequestEntryUnits(&r); err != nil || !near(r.Odo, 160.9, 0.06) || r.OdoUnit != "" {
+		t.Errorf("miles: %+v %v", r, err)
+	}
+	r = models.FuelRequest{RequestedLitres: 10, Odo: 45210}
+	if err := applyFuelRequestEntryUnits(&r); err != nil || r.Odo != 45210 {
+		t.Errorf("km by default: %+v %v", r, err)
+	}
+	r = models.FuelRequest{RequestedLitres: 10, Odo: 1, OdoUnit: "gal"}
+	if err := applyFuelRequestEntryUnits(&r); !errors.Is(err, errInvalidUnit) {
+		t.Errorf("gal as an odometer unit: %v", err)
+	}
+}
+
 func TestInspectionUnitsHook(t *testing.T) {
 	v := models.VehicleInspection{Odo: 100, OdoUnit: "mi"}
 	if err := InspectionUnitsHook(nil, &v); err != nil || !near(v.Odo, 160.9, 0.06) || v.OdoUnit != "" {

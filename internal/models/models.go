@@ -737,6 +737,12 @@ type FuelRequest struct {
 	// EstUnitPrice were typed in, L or gal. Converted to litres on write and
 	// cleared; empty means litres.
 	Unit string `json:"unit,omitempty" db:"-"`
+	// Odo is the vehicle's odometer when the request was raised, in km (0080).
+	// Required on a new request; 0 on requests from before the column.
+	Odo float64 `json:"odo" db:"odo"`
+	// OdoUnit is entry-only (never stored): the unit Odo was typed in, km or
+	// mi. Converted to km on write and cleared; empty means km.
+	OdoUnit         string  `json:"odoUnit,omitempty"        db:"-"`
 	Station         string  `json:"station,omitempty"        db:"station"`
 	Purpose         string  `json:"purpose,omitempty"        db:"purpose"`
 	Urgency         string  `json:"urgency,omitempty"        db:"urgency"`

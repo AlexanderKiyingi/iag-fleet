@@ -172,7 +172,18 @@ func applyFuelRequestEntryUnits(r *models.FuelRequest) error {
 		r.RequestedLitres = uom.Round(l, 3)
 		r.EstUnitPrice = uom.Round(r.EstUnitPrice/perL, 4)
 	}
-	r.Unit = ""
+	odoUnit, err := normaliseUnit(r.OdoUnit, unitKm, unitMi)
+	if err != nil {
+		return err
+	}
+	if odoUnit == unitMi {
+		km, err := uom.Default().ConvertValue(r.Odo, unitMi, unitKm)
+		if err != nil {
+			return fmt.Errorf("%w: %v", errInvalidUnit, err)
+		}
+		r.Odo = uom.Round(km, 1)
+	}
+	r.Unit, r.OdoUnit = "", ""
 	return nil
 }
 
