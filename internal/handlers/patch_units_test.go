@@ -20,7 +20,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 	fuel := []EntryUnitSpec{FuelEntryUnits("litres", "unitPrice"), OdoEntryUnits("odo")}
 
 	t.Run("converts only the readings the body carries", func(t *testing.T) {
-		out, err := convertPatchEntryUnits([]byte(`{"odometerEnd":100,"odoUnit":"mi","note":"x"}`), trip)
+		out, err := convertPatchEntryUnits([]byte(`{"odometerEnd":100,"odoUnit":"mi","note":"x"}`), trip, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 	})
 
 	t.Run("a unit with no reading changes nothing stored", func(t *testing.T) {
-		out, err := convertPatchEntryUnits([]byte(`{"odoUnit":"mi"}`), trip)
+		out, err := convertPatchEntryUnits([]byte(`{"odoUnit":"mi"}`), trip, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 	})
 
 	t.Run("gallons convert quantity and price per litre", func(t *testing.T) {
-		out, err := convertPatchEntryUnits([]byte(`{"litres":10,"unitPrice":3.785411784,"unit":"gal","odo":5,"odoUnit":"km"}`), fuel)
+		out, err := convertPatchEntryUnits([]byte(`{"litres":10,"unitPrice":3.785411784,"unit":"gal","odo":5,"odoUnit":"km"}`), fuel, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 
 	t.Run("no unit key leaves the body byte for byte", func(t *testing.T) {
 		in := []byte(`{"odometerEnd": 100}`)
-		out, err := convertPatchEntryUnits(in, trip)
+		out, err := convertPatchEntryUnits(in, trip, nil)
 		if err != nil || string(out) != string(in) {
 			t.Fatalf("got %s, %v", out, err)
 		}
@@ -70,7 +70,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 
 	t.Run("a wrong unit is refused", func(t *testing.T) {
 		for _, body := range []string{`{"odo":1,"odoUnit":"gal"}`, `{"litres":1,"unit":"kg"}`, `{"odo":1,"odoUnit":5}`} {
-			if _, err := convertPatchEntryUnits([]byte(body), fuel); !errors.Is(err, errInvalidUnit) {
+			if _, err := convertPatchEntryUnits([]byte(body), fuel, nil); !errors.Is(err, errInvalidUnit) {
 				t.Fatalf("%s: err = %v, want errInvalidUnit", body, err)
 			}
 		}

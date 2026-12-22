@@ -44,7 +44,8 @@ func Enrich(ctx context.Context, j *models.JMP, osrmBaseURL string, vehicle *mod
 			}
 		}
 	}
-	if j.FuelEstimateL <= 0 && j.DistanceKm > 0 {
+	// The estimate is litres of diesel/petrol: none for a battery vehicle.
+	if j.FuelEstimateL <= 0 && j.DistanceKm > 0 && (vehicle == nil || vehicle.BurnsVolume()) {
 		j.FuelEstimateL = math.Round(estimateFuelLitres(j.DistanceKm, vehicle)*10) / 10
 	}
 	RecalculateBudget(j)

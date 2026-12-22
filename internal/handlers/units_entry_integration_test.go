@@ -50,7 +50,7 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 	mx := &Resource[models.MaintenanceItem, *models.MaintenanceItem]{
 		Repo: repo, Collection: repo.Maintenance, Entity: "maintenance_item", IDPrefix: "MX",
 		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odo")}, // as router.go
-		BeforeCreate: MaintenanceUnitsHook, BeforeUpdate: MaintenanceUnitsHook,
+		BeforeCreate: MaintenanceUnitsHook(repo), BeforeUpdate: MaintenanceUnitsHook(repo),
 	}
 	body := map[string]any{"vehicleId": v.ID, "date": "2026-12-01", "type": "Routine", "service": "Oil",
 		"status": "Scheduled", "priority": "Normal", "workshop": "Yard", "odo": 100, "odoUnit": "mi"}

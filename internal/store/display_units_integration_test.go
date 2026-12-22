@@ -20,7 +20,7 @@ func TestIntegration_DisplayUnits(t *testing.T) {
 	if err != nil || got != DefaultDisplayUnits {
 		t.Fatalf("unset user must read defaults: %+v %v", got, err)
 	}
-	want := DisplayUnits{Distance: "mi", Fuel: "gal", Economy: "mpg"}
+	want := DisplayUnits{Distance: "mi", Fuel: "gal", Economy: "mpg", Energy: "MJ", EnergyEconomy: "km_per_kWh"}
 	if err := repo.DisplayUnits.Put(ctx, a, want); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestDisplayUnitsValid(t *testing.T) {
 		t.Fatal("defaults invalid")
 	}
 	for _, bad := range []DisplayUnits{
-		{"yd", "L", "mpg"}, {"km", "pt", "mpg"}, {"km", "L", "mph"}, {},
+		{"yd", "L", "mpg", "kWh", "kWh_per_100km"}, {"km", "pt", "mpg", "kWh", "kWh_per_100km"}, {"km", "L", "mph", "kWh", "kWh_per_100km"}, {"km", "L", "mpg", "L", "kWh_per_100km"}, {"h", "L", "mpg", "kWh", "kWh_per_100km"}, {},
 	} {
 		if bad.Valid() {
 			t.Errorf("%+v should be invalid", bad)

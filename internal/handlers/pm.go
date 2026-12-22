@@ -61,7 +61,7 @@ func (h *PMSchedules) Register(rg *gin.RouterGroup) {
 // fields (no path params), which is what makes it safe to run per row in a
 // batch.
 func (h *PMSchedules) validateAndRecompute(c *gin.Context, item *models.PMSchedule) error {
-	if err := applyPMEntryUnits(item); err != nil {
+	if err := applyPMEntryUnits(item, lookupVehicleUnits(c.Request.Context(), h.Repo, item.VehicleID)); err != nil {
 		return err
 	}
 	if err := validatePMSchedule(c.Request.Context(), h.Repo, item); err != nil {
