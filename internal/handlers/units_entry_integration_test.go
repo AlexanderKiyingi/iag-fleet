@@ -136,7 +136,7 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 
 	fr := NewFuelRequests(repo, nil, nil, nil, config.Config{})
 	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
-		"requestedLitres": 10, "unit": "gal"}, "")
+		"requestedLitres": 10, "unit": "gal", "odo": 30000, "odoUnit": "mi"}, "")
 	fr.inner.create(c)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("fuel request create: %d %s", w.Code, w.Body.String())
@@ -146,10 +146,40 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 	if !near(req.RequestedLitres, 37.854, 0.0006) {
 		t.Errorf("requested litres = %v, want 37.854", req.RequestedLitres)
 	}
+	if !near(req.Odo, 48280.3, 0.1) {
+		t.Errorf("odo = %v km, want 48280.3 (30000 mi)", req.Odo)
+	}
 	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
-		"requestedLitres": 10, "unit": "kg"}, "")
+		"requestedLitres": 10, "unit": "kg", "odo": 50000}, "")
 	fr.inner.create(c)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("fuel request bad unit: %d, want 400", w.Code)
+	}
+
+	// A new request must carry the vehicle's current reading.
+	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
+		"requestedLitres": 10}, "")
+	fr.inner.create(c)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("fuel request without odo: %d, want 400", w.Code)
+	}
+
+	// Odometers only go up: below an earlier day's fill-up is refused, at or
+	// above it is fine.
+	if _, err := repo.Fuel.Add(ctx, models.FuelRecord{ID: uuid.NewString(), VehicleID: v.ID, Date: "2026-01-05",
+		Litres: 20, UnitPrice: 5000, Total: 100000, Station: "Yard", Odo: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
+		"requestedLitres": 10, "odo": 59000}, "")
+	fr.inner.create(c)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("fuel request below an earlier fill-up: %d, want 400 (%s)", w.Code, w.Body.String())
+	}
+	c, w = entryCtx(http.MethodPost, "/api/fuel-requests", map[string]any{"vehicleId": v.ID, "requesterName": "T",
+		"requestedLitres": 10, "odo": 60500}, "")
+	fr.inner.create(c)
+	if w.Code != http.StatusCreated {
+		t.Errorf("fuel request above the last fill-up: %d %s", w.Code, w.Body.String())
 	}
 }
