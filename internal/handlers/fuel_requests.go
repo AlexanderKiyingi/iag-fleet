@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/iag/fleet-tool/backend/internal/approvals"
 	"github.com/iag/fleet-tool/backend/internal/auth"
 	"github.com/iag/fleet-tool/backend/internal/config"
 	"github.com/iag/fleet-tool/backend/internal/events"
@@ -26,6 +27,9 @@ var errInvalidFuelRequest = errors.New("invalid fuel request")
 // place). Modelled on the FuelRecords handler — it owns a generic Resource for
 // CRUD and layers the workflow transitions on the same route group.
 type FuelRequests struct {
+	// Chains runs fuel approval on a stored chain. nil = the permission-gated
+	// verb fleet has always had.
+	Chains      *approvals.Gates
 	inner       Resource[models.FuelRequest, *models.FuelRequest]
 	Repo        *store.Repository
 	Events      *events.Bus
@@ -80,7 +84,7 @@ func (f *FuelRequests) Register(rg *gin.RouterGroup) {
 	g.DELETE("/bulk", del, f.inner.bulkDelete)
 
 	// Lifecycle transitions.
-	g.POST("/:id/approve", auth.RequirePerm("approve_fuel_request"), f.approve)
+	g.POST("/:id/approve", gateGuard(f.Chains, "approve_fuel_request"), f.approve)
 	g.POST("/:id/cancel", change, f.cancel)
 	// Fulfilment writes a fuel_record, so it's gated on add_fuel_record —
 	// the same permission a direct POST /fuel requires.
@@ -451,29 +455,57 @@ func (f *FuelRequests) approve(c *gin.Context) {
 	user := currentUser(c, f.Repo)
 
 	var blocked string
-	updated, err := f.Repo.FuelRequests.Update(ctx, id, func(r *models.FuelRequest) {
-		if r.Status != "submitted" {
-			blocked = r.Status
+	var updated models.FuelRequest
+	apply := func() error {
+		var err error
+		updated, err = f.Repo.FuelRequests.Update(ctx, id, func(r *models.FuelRequest) {
+			if r.Status != "submitted" {
+				blocked = r.Status
+				return
+			}
+			if body.Approved {
+				r.Status = "approved"
+			} else {
+				r.Status = "rejected"
+			}
+			r.ApprovedBy = user
+			r.ApprovedAt = nowISO()
+			r.ReviewerNotes = body.Notes
+		})
+		if err == nil && blocked != "" {
+			f.writeFuelBlocked(c, blocked)
+			return errGateBlocked
+		}
+		return err
+	}
+	if f.Chains != nil {
+		// Only a submitted request is on a desk. Checked before the chain so a
+		// request that is not submitted answers 409 whoever asks and whatever
+		// the chain says, as it always has.
+		before, err := f.Repo.FuelRequests.Get(ctx, id)
+		if err != nil {
+			respondError(c, err)
 			return
 		}
-		if body.Approved {
-			r.Status = "approved"
-		} else {
-			r.Status = "rejected"
+		if before.Status != "submitted" {
+			f.writeFuelBlocked(c, before.Status)
+			return
 		}
-		r.ApprovedBy = user
-		r.ApprovedAt = nowISO()
-		r.ReviewerNotes = body.Notes
-	})
-	if err != nil {
+		d, ok := runGate(c, f.Chains, approvals.ChainFuel, "fuel_request", id, before.CreatedBy,
+			before.EstTotal, map[string]float64{approvals.MeasureLitres: before.RequestedLitres},
+			body.Approved, body.Notes, false, apply)
+		if !ok {
+			return
+		}
+		if d.Pending {
+			c.JSON(http.StatusAccepted, pendingBody(approvals.ChainFuel, d))
+			return
+		}
+	} else if err := apply(); err != nil {
+		if errors.Is(err, errGateBlocked) {
+			return
+		}
 		respondError(c, err)
-		return
-	}
-	if blocked != "" {
-		c.JSON(http.StatusConflict, gin.H{
-			"error":  "only submitted requests can be approved or rejected",
-			"status": blocked,
-		})
 		return
 	}
 
@@ -485,6 +517,14 @@ func (f *FuelRequests) approve(c *gin.Context) {
 	f.emitApproved(ctx, updated, user)
 	f.notifyFuelDecision(ctx, updated)
 	c.JSON(http.StatusOK, updated)
+}
+
+// writeFuelBlocked is the 409 for a fuel request that is not awaiting a decision.
+func (f *FuelRequests) writeFuelBlocked(c *gin.Context, status string) {
+	c.JSON(http.StatusConflict, gin.H{
+		"error":  "only submitted requests can be approved or rejected",
+		"status": status,
+	})
 }
 
 // notifyFuelDecision emails the requester the outcome of their fuel request.

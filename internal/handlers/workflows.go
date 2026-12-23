@@ -16,6 +16,7 @@ import (
 	"github.com/alvor-technologies/iag-platform-go/uom"
 	"github.com/gin-gonic/gin"
 	"github.com/iag/fleet-iot/iot"
+	"github.com/iag/fleet-tool/backend/internal/approvals"
 	"github.com/iag/fleet-tool/backend/internal/auth"
 	"github.com/iag/fleet-tool/backend/internal/config"
 	"github.com/iag/fleet-tool/backend/internal/events"
@@ -29,6 +30,9 @@ import (
 // Workflows owns endpoints that encode multi-field or cross-entity state
 // transitions — the operations the frontend currently does as ad-hoc patches.
 type Workflows struct {
+	// Chains runs the approval gates (request, assignment, dispatch, mileage)
+	// on stored chains. nil = the permission-gated verbs fleet has always had.
+	Chains         *approvals.Gates
 	Repo           *store.Repository
 	Events         *events.Bus
 	RoutingOSRMURL string
@@ -49,9 +53,9 @@ func (w *Workflows) Register(rg *gin.RouterGroup) {
 	rg.POST("/jmps/:id/complete-toolbox", auth.RequirePerm("complete_toolbox_jmp"), w.completeToolbox)
 	rg.POST("/jmps/:id/complete", auth.RequirePerm("complete_jmp"), w.completeJmp)
 	rg.POST("/jmps/:id/cancel", auth.RequirePerm("cancel_jmp"), w.cancelJmp)
-	rg.POST("/jmps/:id/approve-mileage", auth.RequirePerm("approve_mileage_jmp"), w.approveMileage)
+	rg.POST("/jmps/:id/approve-mileage", gateGuard(w.Chains, "approve_mileage_jmp"), w.approveMileage)
 	rg.POST("/jmps/:id/submit-mileage", auth.RequirePerm("change_jmp"), w.submitMileage)
-	rg.POST("/jmps/:id/approve-dispatch", auth.RequirePerm("approve_jmp"), w.approveDispatch)
+	rg.POST("/jmps/:id/approve-dispatch", gateGuard(w.Chains, "approve_jmp"), w.approveDispatch)
 
 	// Cargo
 	rg.POST("/cargo/:id/set-stage", auth.RequirePerm("advance_stage_cargo"), w.cargoSetStage)
@@ -67,8 +71,8 @@ func (w *Workflows) Register(rg *gin.RouterGroup) {
 	rg.POST("/requests/:id/withdraw", auth.RequireAnyPerm("add_service_request", "change_service_request"), w.withdrawRequest)
 	rg.POST("/requests/:id/create-jmp", auth.RequirePerm("add_jmp"), w.requestCreateJMP)
 	// Dispatch-chain approval gates (independent; each its own role).
-	rg.POST("/requests/:id/approve", auth.RequirePerm("approve_service_request"), w.notWithdrawn, w.approveRequest)
-	rg.POST("/requests/:id/approve-assignment", auth.RequirePerm("approve_assignment"), w.notWithdrawn, w.approveAssignment)
+	rg.POST("/requests/:id/approve", gateGuard(w.Chains, "approve_service_request"), w.notWithdrawn, w.approveRequest)
+	rg.POST("/requests/:id/approve-assignment", gateGuard(w.Chains, "approve_assignment"), w.notWithdrawn, w.approveAssignment)
 	rg.POST("/requests/:id/deploy", auth.RequirePerm("approve_deployment"), w.notWithdrawn, w.deployRequest)
 
 	// Tasks
@@ -309,18 +313,35 @@ func (w *Workflows) approveMileage(c *gin.Context) {
 		"dispatch was rejected — mileage cannot be approved for this journey") {
 		return
 	}
-	updated, err := w.Repo.JMPs.Update(ctx, id, func(j *models.JMP) {
-		if body.Approved {
-			j.MileageStatus = "Approved"
-			j.ApprovedBy = user
-			j.ApprovedAt = nowISO()
-			j.MileageRejectReason = ""
-		} else {
-			j.MileageStatus = "Rejected"
-			j.MileageRejectReason = strings.TrimSpace(body.Notes)
+	var updated models.JMP
+	apply := func() error {
+		var err error
+		updated, err = w.Repo.JMPs.Update(ctx, id, func(j *models.JMP) {
+			if body.Approved {
+				j.MileageStatus = "Approved"
+				j.ApprovedBy = user
+				j.ApprovedAt = nowISO()
+				j.MileageRejectReason = ""
+			} else {
+				j.MileageStatus = "Rejected"
+				j.MileageRejectReason = strings.TrimSpace(body.Notes)
+			}
+		})
+		return err
+	}
+	if w.Chains != nil {
+		// Approving mileage that is already approved changes nothing a desk
+		// decides; it keeps its idempotent path.
+		d, ok := runGate(c, w.Chains, approvals.ChainMileage, "jmp", id, existing.CreatedBy, 0, nil,
+			body.Approved, body.Notes, body.Approved && existing.MileageStatus == "Approved", apply)
+		if !ok {
+			return
 		}
-	})
-	if err != nil {
+		if d.Pending {
+			c.JSON(http.StatusAccepted, pendingBody(approvals.ChainMileage, d))
+			return
+		}
+	} else if err := apply(); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -800,21 +821,36 @@ func (w *Workflows) approveRequest(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	updated, err := w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
-		if body.Approved {
-			r.Status = "approved"
-			if before.Status != "approved" {
-				r.ApprovedBy = user
-				r.ApprovedAt = nowISO()
+	var updated models.ServiceRequest
+	apply := func() error {
+		var err error
+		updated, err = w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
+			if body.Approved {
+				r.Status = "approved"
+				if before.Status != "approved" {
+					r.ApprovedBy = user
+					r.ApprovedAt = nowISO()
+				}
+			} else {
+				r.Status = "rejected"
 			}
-		} else {
-			r.Status = "rejected"
+			if body.Notes != "" {
+				r.ReviewerNotes = body.Notes
+			}
+		})
+		return err
+	}
+	if w.Chains != nil {
+		d, ok := runGate(c, w.Chains, approvals.ChainRequest, "request", id, before.CreatedBy, 0, nil,
+			body.Approved, body.Notes, body.Approved && before.Status == "approved", apply)
+		if !ok {
+			return
 		}
-		if body.Notes != "" {
-			r.ReviewerNotes = body.Notes
+		if d.Pending {
+			c.JSON(http.StatusAccepted, pendingBody(approvals.ChainRequest, d))
+			return
 		}
-	})
-	if err != nil {
+	} else if err := apply(); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -857,19 +893,34 @@ func (w *Workflows) approveAssignment(c *gin.Context) {
 		"request must be approved before its assignment can be signed off") {
 		return
 	}
-	updated, err := w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
-		if body.Approved {
-			r.AssignmentApprovedBy = user
-			r.AssignmentApprovedAt = nowISO()
-		} else {
-			r.AssignmentApprovedBy = ""
-			r.AssignmentApprovedAt = ""
+	var updated models.ServiceRequest
+	apply := func() error {
+		var err error
+		updated, err = w.Repo.Requests.Update(ctx, id, func(r *models.ServiceRequest) {
+			if body.Approved {
+				r.AssignmentApprovedBy = user
+				r.AssignmentApprovedAt = nowISO()
+			} else {
+				r.AssignmentApprovedBy = ""
+				r.AssignmentApprovedAt = ""
+			}
+			if body.Notes != "" {
+				r.ReviewerNotes = body.Notes
+			}
+		})
+		return err
+	}
+	if w.Chains != nil {
+		d, ok := runGate(c, w.Chains, approvals.ChainAssignment, "request", id, existing.CreatedBy, 0, nil,
+			body.Approved, body.Notes, body.Approved && existing.AssignmentApprovedAt != "", apply)
+		if !ok {
+			return
 		}
-		if body.Notes != "" {
-			r.ReviewerNotes = body.Notes
+		if d.Pending {
+			c.JSON(http.StatusAccepted, pendingBody(approvals.ChainAssignment, d))
+			return
 		}
-	})
-	if err != nil {
+	} else if err := apply(); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -901,18 +952,38 @@ func (w *Workflows) approveDispatch(c *gin.Context) {
 	id := c.Param("id")
 	ctx := c.Request.Context()
 	user := currentUser(c, w.Repo)
-	updated, err := w.Repo.JMPs.Update(ctx, id, func(j *models.JMP) {
-		if body.Approved {
-			j.DispatchStatus = "Approved"
-			j.DispatchApprovedBy = user
-			j.DispatchApprovedAt = nowISO()
-			j.DispatchRejectReason = ""
-		} else {
-			j.DispatchStatus = "Rejected"
-			j.DispatchRejectReason = strings.TrimSpace(body.Notes)
+	var updated models.JMP
+	apply := func() error {
+		var err error
+		updated, err = w.Repo.JMPs.Update(ctx, id, func(j *models.JMP) {
+			if body.Approved {
+				j.DispatchStatus = "Approved"
+				j.DispatchApprovedBy = user
+				j.DispatchApprovedAt = nowISO()
+				j.DispatchRejectReason = ""
+			} else {
+				j.DispatchStatus = "Rejected"
+				j.DispatchRejectReason = strings.TrimSpace(body.Notes)
+			}
+		})
+		return err
+	}
+	if w.Chains != nil {
+		existing, err := w.Repo.JMPs.Get(ctx, id)
+		if err != nil {
+			respondError(c, err)
+			return
 		}
-	})
-	if err != nil {
+		d, ok := runGate(c, w.Chains, approvals.ChainDispatch, "jmp", id, existing.CreatedBy, 0, nil,
+			body.Approved, body.Notes, body.Approved && existing.DispatchStatus == "Approved", apply)
+		if !ok {
+			return
+		}
+		if d.Pending {
+			c.JSON(http.StatusAccepted, pendingBody(approvals.ChainDispatch, d))
+			return
+		}
+	} else if err := apply(); err != nil {
 		respondError(c, err)
 		return
 	}

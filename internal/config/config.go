@@ -122,6 +122,13 @@ type Config struct {
 	// bypass is audit-logged. Off by default: gates stay independent until set.
 	GateOrderingEnabled bool
 
+	// ApprovalChainsFromDB moves fleet's five approval gates (request,
+	// assignment, dispatch, mileage, fuel) onto platform-go's chainstore:
+	// stored, versioned chains an admin can edit, with a walk pinned to the
+	// version it started on. Off by default, and then nothing changes.
+	// Migration 0080 must be applied first. APPROVAL_CHAINS_FROM_DB.
+	ApprovalChainsFromDB bool
+
 	// EnvironmentExplicit records whether ENVIRONMENT/APP_ENV was actually set,
 	// as opposed to falling back to the "development" default. The distinction
 	// matters for the runtime safeguards below: an unset value on a deployed
@@ -184,7 +191,8 @@ func Load() (Config, error) {
 		FuelAuthorizationFailOpen: !strings.EqualFold(os.Getenv("FUEL_AUTHORIZATION_FAIL_OPEN"), "false"),
 		FuelFulfilTolerancePct:    10,
 
-		GateOrderingEnabled: strings.EqualFold(os.Getenv("GATE_ORDERING_ENABLED"), "true"),
+		GateOrderingEnabled:  strings.EqualFold(os.Getenv("GATE_ORDERING_ENABLED"), "true"),
+		ApprovalChainsFromDB: strings.EqualFold(os.Getenv("APPROVAL_CHAINS_FROM_DB"), "true"),
 	}
 	if brokers := strings.TrimSpace(os.Getenv("KAFKA_BROKERS")); brokers != "" {
 		for _, b := range strings.Split(brokers, ",") {
