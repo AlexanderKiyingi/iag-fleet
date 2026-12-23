@@ -20,7 +20,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 	fuel := []EntryUnitSpec{FuelEntryUnits("litres", "unitPrice"), OdoEntryUnits("odo")}
 
 	t.Run("converts only the readings the body carries", func(t *testing.T) {
-		out, err := convertPatchEntryUnits([]byte(`{"odometerEnd":100,"odoUnit":"mi","note":"x"}`), trip)
+		out, err := convertPatchEntryUnits([]byte(`{"odometerEnd":100,"odoUnit":"mi","note":"x"}`), trip, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 	})
 
 	t.Run("a unit with no reading changes nothing stored", func(t *testing.T) {
-		out, err := convertPatchEntryUnits([]byte(`{"odoUnit":"mi"}`), trip)
+		out, err := convertPatchEntryUnits([]byte(`{"odoUnit":"mi"}`), trip, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 	})
 
 	t.Run("gallons convert quantity and price per litre", func(t *testing.T) {
-		out, err := convertPatchEntryUnits([]byte(`{"litres":10,"unitPrice":3.785411784,"unit":"gal","odo":5,"odoUnit":"km"}`), fuel)
+		out, err := convertPatchEntryUnits([]byte(`{"litres":10,"unitPrice":3.785411784,"unit":"gal","odo":5,"odoUnit":"km"}`), fuel, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 
 	t.Run("no unit key leaves the body byte for byte", func(t *testing.T) {
 		in := []byte(`{"odometerEnd": 100}`)
-		out, err := convertPatchEntryUnits(in, trip)
+		out, err := convertPatchEntryUnits(in, trip, nil)
 		if err != nil || string(out) != string(in) {
 			t.Fatalf("got %s, %v", out, err)
 		}
@@ -70,9 +70,45 @@ func TestConvertPatchEntryUnits(t *testing.T) {
 
 	t.Run("a wrong unit is refused", func(t *testing.T) {
 		for _, body := range []string{`{"odo":1,"odoUnit":"gal"}`, `{"litres":1,"unit":"kg"}`, `{"odo":1,"odoUnit":5}`} {
-			if _, err := convertPatchEntryUnits([]byte(body), fuel); !errors.Is(err, errInvalidUnit) {
+			if _, err := convertPatchEntryUnits([]byte(body), fuel, nil); !errors.Is(err, errInvalidUnit) {
 				t.Fatalf("%s: err = %v, want errInvalidUnit", body, err)
 			}
 		}
 	})
+}
+
+// PATCH entry units convert within the family of the record's vehicle, and a
+// unit of the other family is refused (an hour meter cannot take miles, an
+// electric vehicle cannot take litres).
+func TestConvertPatchEntryUnitsByVehicleFamily(t *testing.T) {
+	odo := []EntryUnitSpec{OdoEntryUnits("odo")}
+	fuel := []EntryUnitSpec{FuelEntryUnits("litres", "unitPrice")}
+	hourMeter := &vehicleUnits{Meter: "h", Fuel: "L"}
+	electric := &vehicleUnits{Meter: "km", Fuel: "kWh"}
+
+	out, err := convertPatchEntryUnits([]byte(`{"odo":90,"odoUnit":"min"}`), odo, hourMeter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := patchMap(t, out); m["odo"] != 1.5 {
+		t.Fatalf("90 min on an hour meter = %v h, want 1.5", m["odo"])
+	}
+	if _, err := convertPatchEntryUnits([]byte(`{"odo":1,"odoUnit":"mi"}`), odo, hourMeter); !errors.Is(err, errInvalidUnit) {
+		t.Fatalf("miles on an hour meter: err = %v, want errInvalidUnit", err)
+	}
+
+	out, err = convertPatchEntryUnits([]byte(`{"litres":36,"unitPrice":1,"unit":"MJ"}`), fuel, electric)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := patchMap(t, out)
+	if v, _ := m["litres"].(float64); v < 9.999 || v > 10.001 {
+		t.Fatalf("36 MJ on an EV = %v kWh, want 10", m["litres"])
+	}
+	if p, _ := m["unitPrice"].(float64); p < 3.599 || p > 3.601 {
+		t.Fatalf("price per MJ 1 = %v per kWh, want 3.6", m["unitPrice"])
+	}
+	if _, err := convertPatchEntryUnits([]byte(`{"litres":1,"unit":"L"}`), fuel, electric); !errors.Is(err, errInvalidUnit) {
+		t.Fatalf("litres on an EV: err = %v, want errInvalidUnit", err)
+	}
 }

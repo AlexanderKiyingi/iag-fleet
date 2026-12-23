@@ -309,7 +309,7 @@ func (f *FuelRequests) get(c *gin.Context) {
 }
 
 func (f *FuelRequests) beforeCreate(c *gin.Context, rec *models.FuelRequest) error {
-	if err := applyFuelRequestEntryUnits(rec); err != nil {
+	if err := applyFuelRequestEntryUnits(rec, lookupVehicleUnits(c.Request.Context(), f.Repo, rec.VehicleID)); err != nil {
 		return err
 	}
 	user := currentUser(c, f.Repo)
@@ -399,7 +399,7 @@ func (f *FuelRequests) linkToServiceRequest(ctx context.Context, rec *models.Fue
 // through the lifecycle endpoints; a raw status edit is rejected so the
 // approver/fulfilment bookkeeping (approvedBy, fuelRecordId) can't be bypassed.
 func (f *FuelRequests) beforeUpdate(c *gin.Context, rec *models.FuelRequest) error {
-	if err := applyFuelRequestEntryUnits(rec); err != nil {
+	if err := applyFuelRequestEntryUnits(rec, lookupVehicleUnits(c.Request.Context(), f.Repo, rec.VehicleID)); err != nil {
 		return err
 	}
 	return f.validate(c.Request.Context(), rec)

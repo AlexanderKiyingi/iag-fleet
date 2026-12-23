@@ -26,6 +26,11 @@ func ReconcileFuelActuals(ctx context.Context, repo *store.Repository, j models.
 		return out, nil
 	}
 	end := jmpFuelWindowEnd(j)
+	// ActualL is litres; an electric vehicle's ledger is in kWh and is not
+	// compared with a litre estimate.
+	if veh, err := repo.Vehicles.Get(ctx, j.VehicleID); err == nil && !veh.BurnsVolume() {
+		return out, nil
+	}
 
 	records, _, err := repo.Fuel.ListFiltered(ctx, store.ListFilter{
 		Filters: map[string]string{"vehicle_id": j.VehicleID},

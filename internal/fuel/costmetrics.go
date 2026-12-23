@@ -24,6 +24,15 @@ const DefaultPayloadTonnes = 8.0
 // ComputeCostMetrics aggregates fuel spend and ODO-based km for records with date >= cutoff (YYYY-MM-DD).
 // Records are sorted by date before computing first/last ODO per vehicle.
 func ComputeCostMetrics(fuel []models.FuelRecord, cutoff string, payloadTonnes float64) CostMetrics {
+	return ComputeCostMetricsFor(fuel, cutoff, payloadTonnes, nil)
+}
+
+// ComputeCostMetricsFor is ComputeCostMetrics where odometer(vehicleID) says
+// whether a vehicle's meter is a distance odometer. Hours on an hour-meter
+// vehicle are not kilometres: such a vehicle's spend still counts in
+// TotalCost, but neither its readings nor its spend enter the per-km figures.
+// nil means every vehicle has an odometer.
+func ComputeCostMetricsFor(fuel []models.FuelRecord, cutoff string, payloadTonnes float64, odometer func(vehicleID string) bool) CostMetrics {
 	if payloadTonnes <= 0 {
 		payloadTonnes = DefaultPayloadTonnes
 	}
@@ -34,6 +43,7 @@ func ComputeCostMetrics(fuel []models.FuelRecord, cutoff string, payloadTonnes f
 		hasFirst    bool
 	}
 	byVeh := make(map[string]*window)
+	var distanceCost float64 // spend of vehicles that have an odometer
 	sorted := append([]models.FuelRecord(nil), fuel...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date < sorted[j].Date })
 
@@ -42,6 +52,10 @@ func ComputeCostMetrics(fuel []models.FuelRecord, cutoff string, payloadTonnes f
 			continue
 		}
 		out.TotalCost += f.Total
+		if odometer != nil && !odometer(f.VehicleID) {
+			continue
+		}
+		distanceCost += f.Total
 		w := byVeh[f.VehicleID]
 		if w == nil {
 			w = &window{}
@@ -61,8 +75,8 @@ func ComputeCostMetrics(fuel []models.FuelRecord, cutoff string, payloadTonnes f
 		}
 	}
 	if out.TotalKm > 0 {
-		out.CostPerKm = int(out.TotalCost / out.TotalKm)
-		out.CostPerTKm = int(out.TotalCost / (out.TotalKm * payloadTonnes))
+		out.CostPerKm = int(distanceCost / out.TotalKm)
+		out.CostPerTKm = int(distanceCost / (out.TotalKm * payloadTonnes))
 	}
 	return out
 }

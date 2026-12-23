@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/alvor-technologies/iag-platform-go/uom"
 	"github.com/segmentio/kafka-go"
 
 	"github.com/iag/fleet-tool/backend/internal/store"
@@ -31,6 +32,11 @@ type financeItemApplier interface {
 type FinanceItems struct {
 	cfg   Config
 	parts financeItemApplier
+	// Units applies finance.unit.* events to the live unit catalogue.
+	// SkipParts leaves the stock item events alone (the consumer is running
+	// only to follow units).
+	Units     bool
+	SkipParts bool
 }
 
 // NewFinanceItems builds the consumer. Topic defaults to iag.finance and the
@@ -88,6 +94,22 @@ func (f *FinanceItems) handle(ctx context.Context, value []byte) error {
 	var env platformEvent
 	if err := json.Unmarshal(value, &env); err != nil {
 		slog.Warn("fleet finance item consumer: undecodable message; skipping", "err", err)
+		return nil
+	}
+	if uom.IsUnitEvent(env.Type) {
+		if !f.Units {
+			return nil
+		}
+		u, err := uom.UnitFromEvent(env.Data)
+		if err != nil {
+			slog.Warn("fleet finance consumer: dropping malformed unit event", "id", env.ID, "err", err)
+			return nil
+		}
+		uom.ApplyUnit(u)
+		slog.Info("finance unit applied", "code", u.Code, "family", u.Family, "type", env.Type)
+		return nil
+	}
+	if f.SkipParts {
 		return nil
 	}
 	if env.Type == store.FinanceBaseUnitChanged {

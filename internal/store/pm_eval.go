@@ -16,8 +16,25 @@ type PMDueRow struct {
 	Schedule models.PMSchedule `json:"schedule"`
 	Vehicle  *models.Vehicle   `json:"vehicle,omitempty"`
 	Reason   string            `json:"reason"` // odo | date | both
+	// DueInKm is the meter distance left, in the vehicle's stored meter unit:
+	// km for an odometer vehicle, hours for an hour-meter vehicle (Unit says
+	// which). The name is kept for existing clients.
 	DueInKm  *float64          `json:"dueInKm,omitempty"`
+	Unit      string   `json:"unit"` // km | h
 	DueInDays *int             `json:"dueInDays,omitempty"`
+}
+
+// PMHoursPerKmThreshold turns the "due within N km" window into hours for an
+// hour-meter vehicle (500 km becomes 50 h). The same schedule fields (interval,
+// next due, last service reading) hold hours for such a vehicle.
+const PMHoursPerKmThreshold = 0.1
+
+// meterWindow is the "due within" window in the vehicle's own meter unit.
+func meterWindow(veh *models.Vehicle, withinKm float64) float64 {
+	if veh != nil && !veh.TracksDistance() {
+		return withinKm * PMHoursPerKmThreshold
+	}
+	return withinKm
 }
 
 // ListDuePMSchedules returns active schedules due within the given thresholds.
@@ -47,7 +64,7 @@ func (r *Repository) ListDuePMSchedules(ctx context.Context, withinDays int, wit
 				veh = &v
 			}
 		}
-		reason, dueKm, dueDays := pmDueReason(s, veh, today, withinDays, withinKm)
+		reason, dueKm, dueDays := pmDueReason(s, veh, today, withinDays, meterWindow(veh, withinKm))
 		if reason == "" {
 			continue
 		}
@@ -56,6 +73,7 @@ func (r *Repository) ListDuePMSchedules(ctx context.Context, withinDays int, wit
 			Vehicle:   veh,
 			Reason:    reason,
 			DueInKm:   dueKm,
+			Unit:      meterBaseOf(veh),
 			DueInDays: dueDays,
 		})
 	}
@@ -221,4 +239,11 @@ func RecomputePMNextDue(s *models.PMSchedule) {
 			s.NextDueDate = next
 		}
 	}
+}
+
+func meterBaseOf(veh *models.Vehicle) string {
+	if veh == nil {
+		return models.BaseDistance
+	}
+	return veh.MeterBase()
 }

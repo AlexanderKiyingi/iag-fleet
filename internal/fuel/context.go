@@ -27,6 +27,24 @@ type AnomalyContext struct {
 	RequireTelemetry      bool    // vehicle has fuel_tracker
 	CheckTelemetryMissing bool    // true during reconciliation sweeps only
 	TelemetryDrop         *TelemetryDropHint
+	// FuelUnit is the unit the vehicle's quantities are stored in (L, or kWh
+	// for an electric vehicle); "" reads as L. NoEfficiency turns the km per
+	// litre checks off (an hour meter has no km; kWh are not litres) and
+	// NoPriceCheck the diesel price comparison (a price per kWh is not a price
+	// per litre).
+	FuelUnit     string
+	NoEfficiency bool
+	NoPriceCheck bool
+}
+
+// ForVehicle adapts the context to the vehicle's meter and fuel families.
+func (c *AnomalyContext) ForVehicle(v models.Vehicle) {
+	c.FuelUnit = v.FuelBase()
+	if !v.TracksDistance() || !v.BurnsVolume() {
+		c.NoEfficiency = true
+		c.AvgKmPerLitre, c.AvgKmPerLitreSamples = 0, 0
+	}
+	c.NoPriceCheck = !v.BurnsVolume()
 }
 
 // BuildAnomalyContext loads vehicle fuel history and tank size for one record.
@@ -55,6 +73,7 @@ func BuildAnomalyContext(ctx context.Context, repo *store.Repository, rec *model
 			out.TankCapacityLitres = *veh.TankCapacityLitres
 		}
 		out.RequireTelemetry = veh.FuelTracker
+		out.ForVehicle(veh)
 	}
 
 	if rec.FuelEventID != nil && *rec.FuelEventID > 0 {

@@ -346,13 +346,6 @@ func (r *Resource[T, PT]) bulkPatch(c *gin.Context) {
 		return
 	}
 
-	patch, err := convertPatchEntryUnits(body.Patch, r.EntryUnits)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	body.Patch = patch
-
 	ctx := c.Request.Context()
 	// Read the existing rows in ONE query, then merge in memory. Reading
 	// before the BulkReplace is what keeps a missing-id error from rolling
@@ -363,6 +356,26 @@ func (r *Resource[T, PT]) bulkPatch(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+
+	// A unit typed in the patch must fit the family of every row's vehicle
+	// (hours on an odometer vehicle, kWh on a tank vehicle are refused).
+	patch, err := convertPatchEntryUnits(body.Patch, r.EntryUnits, nil)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(r.EntryUnits) > 0 && string(patch) != string(body.Patch) {
+		for _, id := range body.IDs {
+			if existing, ok := existingByID[id]; ok {
+				vu := lookupVehicleUnits(ctx, r.Repo, vehicleIDOf(body.Patch, existing))
+				if _, err := convertPatchEntryUnits(body.Patch, r.EntryUnits, vu); err != nil {
+					c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "id": id})
+					return
+				}
+			}
+		}
+	}
+	body.Patch = patch
 
 	merged := make([]T, 0, len(body.IDs))
 	before := make([]T, 0, len(body.IDs))
@@ -572,7 +585,8 @@ func (r *Resource[T, PT]) patch(c *gin.Context) {
 		return
 	}
 
-	patchBytes, err = convertPatchEntryUnits(patchBytes, r.EntryUnits)
+	patchBytes, err = convertPatchEntryUnits(patchBytes, r.EntryUnits,
+		unitsIfTyped(ctx, r.Repo, r.EntryUnits, patchBytes, existing))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

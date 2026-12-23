@@ -62,6 +62,15 @@ type analyticsFuelEff struct {
 	LPer100km float64 `json:"lPer100km"`
 }
 
+// analyticsEnergyEff is the electric counterpart of analyticsFuelEff: kWh per
+// 100 km for vehicles with an odometer and a battery. Litres and kWh are never
+// added together or ranked on one list.
+type analyticsEnergyEff struct {
+	VehicleID   string  `json:"vehicleId"`
+	Plate       string  `json:"plate"`
+	KWhPer100km float64 `json:"kWhPer100km"`
+}
+
 type analyticsDeptCount struct {
 	Department string `json:"department"`
 	Count      int    `json:"count"`
@@ -79,6 +88,9 @@ type analyticsSummary struct {
 	Daily14d       []analyticsDayBucket   `json:"daily14d"`
 	DriverScores   []analyticsDriverScore `json:"driverScores"`
 	FuelEfficiency []analyticsFuelEff     `json:"fuelEfficiency"`
+	// EnergyEfficiency lists electric vehicles (kWh/100 km), apart from
+	// FuelEfficiency (L/100 km). Hour-meter vehicles appear on neither.
+	EnergyEfficiency []analyticsEnergyEff `json:"energyEfficiency"`
 	RequestsByDept []analyticsDeptCount   `json:"requestsByDept"`
 	Compliance     analyticsCompliance    `json:"compliance"`
 }
@@ -129,8 +141,8 @@ func (a *Analytics) summary(c *gin.Context) {
 	out := analyticsSummary{GeneratedAt: nowISO()}
 	out.Kpis = computeAnalyticsKpis(vehicles, fuel)
 	out.Daily14d = computeDaily14d(fuel)
-	out.DriverScores = computeDriverScores(drivers, trips)
-	out.FuelEfficiency = computeFuelEfficiency(vehicles, fuel)
+	out.DriverScores = computeDriverScores(drivers, trips, vehicles)
+	out.FuelEfficiency, out.EnergyEfficiency = computeFuelEfficiency(vehicles, fuel)
 	out.RequestsByDept = computeRequestsByDept(requests)
 	out.Compliance = computeComplianceHealth(compliance)
 
@@ -150,7 +162,10 @@ func (a *Analytics) summary(c *gin.Context) {
 func computeAnalyticsKpis(vehicles []models.Vehicle, fuel []models.FuelRecord) analyticsKpis {
 	k := analyticsKpis{VehiclesTotal: len(vehicles)}
 	for _, v := range vehicles {
+		// Kilometres only: an hour meter's hours never add to the fleet's km.
+		if v.TracksDistance() {
 		k.TotalOdo += v.Odo
+		}
 		if v.Status == "moving" {
 			k.Moving++
 		}
@@ -160,7 +175,7 @@ func computeAnalyticsKpis(vehicles []models.Vehicle, fuel []models.FuelRecord) a
 	}
 
 	cutoff := fuelmetrics.CutoffDaysAgo(30)
-	metrics := fuelmetrics.ComputeCostMetrics(fuel, cutoff, fuelmetrics.DefaultPayloadTonnes)
+	metrics := fuelmetrics.ComputeCostMetricsFor(fuel, cutoff, fuelmetrics.DefaultPayloadTonnes, odometerVehicles(vehicles))
 	k.FuelCost30d = metrics.TotalCost
 	k.CostPerKm = metrics.CostPerKm
 	k.CostPerTKm = metrics.CostPerTKm
@@ -184,7 +199,13 @@ func computeDaily14d(fuel []models.FuelRecord) []analyticsDayBucket {
 	return out
 }
 
-func computeDriverScores(drivers []models.Driver, trips []models.Trip) []analyticsDriverScore {
+func computeDriverScores(drivers []models.Driver, trips []models.Trip, vehicles []models.Vehicle) []analyticsDriverScore {
+	// L/100 km needs km and litres: trips on hour-meter or electric vehicles
+	// are left out of it.
+	litresPerKm := make(map[string]bool, len(vehicles))
+	for _, v := range vehicles {
+		litresPerKm[v.ID] = v.TracksDistance() && v.BurnsVolume()
+	}
 	type agg struct {
 		trips     int
 		distance  float64
@@ -198,6 +219,9 @@ func computeDriverScores(drivers []models.Driver, trips []models.Trip) []analyti
 			byDriver[t.DriverID] = a
 		}
 		a.trips++
+		if ok, known := litresPerKm[t.VehicleID]; known && !ok {
+			continue
+		}
 		a.distance += t.DistanceKm
 		a.fuel += t.FuelL
 	}
@@ -227,7 +251,7 @@ func computeDriverScores(drivers []models.Driver, trips []models.Trip) []analyti
 	return out
 }
 
-func computeFuelEfficiency(vehicles []models.Vehicle, fuel []models.FuelRecord) []analyticsFuelEff {
+func computeFuelEfficiency(vehicles []models.Vehicle, fuel []models.FuelRecord) ([]analyticsFuelEff, []analyticsEnergyEff) {
 	// Per-vehicle totals: sum litres, track first/last ODO seen. Sort by
 	// date first so first/last reflect chronological ordering rather than
 	// insertion order.
@@ -255,30 +279,35 @@ func computeFuelEfficiency(vehicles []models.Vehicle, fuel []models.FuelRecord) 
 			w.last = f.Odo
 		}
 	}
-	plateByID := make(map[string]string, len(vehicles))
+	byID := make(map[string]models.Vehicle, len(vehicles))
 	for _, v := range vehicles {
-		plateByID[v.ID] = v.Plate
+		byID[v.ID] = v
 	}
 	out := make([]analyticsFuelEff, 0, len(byVeh))
+	energy := []analyticsEnergyEff{}
 	for vid, w := range byVeh {
-		plate, ok := plateByID[vid]
+		veh, ok := byID[vid]
 		if !ok {
 			continue // orphan — vehicle was deleted but fuel rows survive
+		}
+		if !veh.TracksDistance() {
+			continue // an hour meter has no km to divide by
 		}
 		if !w.hasFirst || w.last <= w.first {
 			continue // not enough ODO data to compute efficiency
 		}
 		km := w.last - w.first
-		out = append(out, analyticsFuelEff{
-			VehicleID: vid,
-			Plate:     plate,
-			LPer100km: w.litres / km * 100,
-		})
+		if veh.BurnsVolume() {
+			out = append(out, analyticsFuelEff{VehicleID: vid, Plate: veh.Plate, LPer100km: w.litres / km * 100})
+		} else {
+			energy = append(energy, analyticsEnergyEff{VehicleID: vid, Plate: veh.Plate, KWhPer100km: w.litres / km * 100})
+		}
 	}
 	// Worst → best: highest L/100km first, so operators see thirstiest
 	// vehicles at the top of the bar chart.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].LPer100km > out[j].LPer100km })
-	return out
+	sort.SliceStable(energy, func(i, j int) bool { return energy[i].KWhPer100km > energy[j].KWhPer100km })
+	return out, energy
 }
 
 func computeRequestsByDept(requests []models.ServiceRequest) []analyticsDeptCount {
@@ -307,4 +336,17 @@ func computeComplianceHealth(items []models.ComplianceItem) analyticsCompliance 
 		}
 	}
 	return c
+}
+
+// odometerVehicles answers "does this vehicle read distance?" for the totals
+// that are in km. A vehicle id that is not found (deleted vehicle) counts as
+// yes, as before.
+func odometerVehicles(vehicles []models.Vehicle) func(string) bool {
+	hours := make(map[string]bool, len(vehicles))
+	for _, v := range vehicles {
+		if !v.TracksDistance() {
+			hours[v.ID] = true
+		}
+	}
+	return func(id string) bool { return !hours[id] }
 }

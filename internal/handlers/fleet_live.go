@@ -55,6 +55,9 @@ type fleetVehicleSnap struct {
 	// speed/fuel; without it on the stream the desk only saw odo after a
 	// full vehicles hydrate.
 	Odo float64 `json:"odo"`
+	// OdoUnit is what Odo is stored in: km for an odometer vehicle, h for an
+	// hour-meter vehicle. Clients label and sum by it, never as km.
+	OdoUnit string `json:"odoUnit"`
 }
 
 type fleetPayload struct {
@@ -140,6 +143,6 @@ func vehicleSnap(v models.Vehicle) fleetVehicleSnap {
 		ID: v.ID, Plate: v.Plate, Lat: v.Lat, Lng: v.Lng,
 		Status: v.Status, Heading: v.Heading, Location: v.Location,
 		Speed: v.Speed, LastSeen: v.LastSeen, LastFixSource: v.LastFixSource,
-		Fuel: v.Fuel, FuelTracker: v.FuelTracker, Odo: v.Odo,
+		Fuel: v.Fuel, FuelTracker: v.FuelTracker, Odo: v.Odo, OdoUnit: v.MeterBase(),
 	}
 }

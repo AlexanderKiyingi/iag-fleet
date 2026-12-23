@@ -222,7 +222,11 @@ func (p *Producer) collectSignals(ctx context.Context) ([]signal, error) {
 			}
 			body := row.Schedule.ServiceType
 			if row.DueInKm != nil {
-				body = fmt.Sprintf("%s · %d km remaining", body, int(*row.DueInKm))
+				unit := row.Unit
+				if unit == "" {
+					unit = "km"
+				}
+				body = fmt.Sprintf("%s · %d %s remaining", body, int(*row.DueInKm), unit)
 			}
 			sev := "warn"
 			if row.Reason == "both" || (row.DueInKm != nil && *row.DueInKm <= 0) {

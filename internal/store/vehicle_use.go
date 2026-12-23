@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
+
+	"github.com/alvor-technologies/iag-platform-go/uom"
 )
 
 // VehicleUseRow is one department's vehicle use in one currency.
@@ -27,6 +30,8 @@ type VehicleUseUnrated struct {
 //     (trips Logistics and Distribution book from their pool carry none);
 //     else "Not set".
 //   - km: distance_km, else the odometer difference, else 0. Charged per trip.
+//     A vehicle whose meter is an hour meter has no km: 0 ($3 lists the time
+//     units), so hours are never priced per kilometre.
 //   - days: the calendar days from started_at to ended_at, else the trip's
 //     date. The day rate is charged once per vehicle per day per department,
 //     so a van doing three runs in one day is one day, not three.
@@ -41,7 +46,8 @@ WITH priced AS (
                                 WHEN 'fleet' THEN 'Fleet' END,
                     'Not set') AS department,
            t.vehicle_id::text AS vehicle_id,
-           CASE WHEN t.distance_km > 0 THEN t.distance_km
+           CASE WHEN LOWER(COALESCE(v.meter_unit, '')) = ANY($3::text[]) THEN 0 -- hour meter: hours are not km
+                WHEN t.distance_km > 0 THEN t.distance_km
                 WHEN t.odometer_end > t.odometer_start THEN t.odometer_end - t.odometer_start
                 ELSE 0 END AS km,
            CASE WHEN t.started_at IS NOT NULL AND t.ended_at IS NOT NULL AND t.ended_at >= t.started_at
@@ -87,7 +93,13 @@ SELECT b.department, b.currency, b.trips, b.km, COALESCE(d.days, 0), b.km_cost +
 
 // VehicleUseByDepartment prices trips dated from..to (inclusive) by department.
 func (r *Repository) VehicleUseByDepartment(ctx context.Context, from, to time.Time) ([]VehicleUseRow, VehicleUseUnrated, error) {
-	rows, err := r.pool.Query(ctx, vehicleUseSQL, from.Format("2006-01-02"), to.Format("2006-01-02"))
+	hourUnits := []string{}
+	for _, u := range uom.Default().Units() {
+		if u.Family == uom.Time {
+			hourUnits = append(hourUnits, strings.ToLower(u.Code))
+		}
+	}
+	rows, err := r.pool.Query(ctx, vehicleUseSQL, from.Format("2006-01-02"), to.Format("2006-01-02"), hourUnits)
 	if err != nil {
 		return nil, VehicleUseUnrated{}, err
 	}

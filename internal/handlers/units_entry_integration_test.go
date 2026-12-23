@@ -50,7 +50,7 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 	mx := &Resource[models.MaintenanceItem, *models.MaintenanceItem]{
 		Repo: repo, Collection: repo.Maintenance, Entity: "maintenance_item", IDPrefix: "MX",
 		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odo")}, // as router.go
-		BeforeCreate: MaintenanceUnitsHook, BeforeUpdate: MaintenanceUnitsHook,
+		BeforeCreate: MaintenanceUnitsHook(repo), BeforeUpdate: MaintenanceUnitsHook(repo),
 	}
 	body := map[string]any{"vehicleId": v.ID, "date": "2026-12-01", "type": "Routine", "service": "Oil",
 		"status": "Scheduled", "priority": "Normal", "workshop": "Yard", "odo": 100, "odoUnit": "mi"}
@@ -181,5 +181,51 @@ func TestIntegration_EntryUnitsOnServiceAndTrip(t *testing.T) {
 	fr.inner.create(c)
 	if w.Code != http.StatusCreated {
 		t.Errorf("fuel request above the last fill-up: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A PATCH carrying an entry unit looks up the record's vehicle (unitsIfTyped):
+// on an hour-meter vehicle minutes become hours and miles are refused, and the
+// refusal writes nothing. Same for the bulk PATCH path.
+func TestIntegration_PatchEntryUnitsFollowVehicleFamily(t *testing.T) {
+	pool, cleanup := testdb.Pool(t)
+	defer cleanup()
+	repo := store.NewRepository(pool)
+	ctx := context.Background()
+
+	hv := remediationVehicle("ZZ HOURS 1")
+	hv.MeterUnit = "h"
+	v, err := repo.Vehicles.Add(ctx, hv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mx := &Resource[models.MaintenanceItem, *models.MaintenanceItem]{
+		Repo: repo, Collection: repo.Maintenance, Entity: "maintenance_item", IDPrefix: "MX",
+		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odo")}, // as router.go
+		BeforeCreate: MaintenanceUnitsHook(repo), BeforeUpdate: MaintenanceUnitsHook(repo),
+	}
+	c, w := entryCtx(http.MethodPost, "/api/maintenance", map[string]any{"vehicleId": v.ID, "date": "2026-12-01", "type": "Routine",
+		"service": "Oil", "status": "Scheduled", "priority": "Normal", "workshop": "Yard", "odo": 100}, "")
+	mx.create(c)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	var made models.MaintenanceItem
+	_ = json.Unmarshal(w.Body.Bytes(), &made)
+
+	c, w = entryCtx(http.MethodPatch, "/api/maintenance/"+made.ID, map[string]any{"odo": 90, "odoUnit": "min"}, made.ID)
+	mx.patch(c)
+	if got, _ := repo.Maintenance.Get(ctx, made.ID); w.Code != http.StatusOK || !near(got.Odo, 1.5, 0.001) {
+		t.Fatalf("90 min on an hour meter: %d odo %v, want 1.5 h (%s)", w.Code, got.Odo, w.Body.String())
+	}
+	c, w = entryCtx(http.MethodPatch, "/api/maintenance/"+made.ID, map[string]any{"odo": 5, "odoUnit": "mi"}, made.ID)
+	mx.patch(c)
+	if got, _ := repo.Maintenance.Get(ctx, made.ID); w.Code != http.StatusBadRequest || !near(got.Odo, 1.5, 0.001) {
+		t.Fatalf("miles on an hour meter: %d odo %v, want 400 and 1.5 unchanged (%s)", w.Code, got.Odo, w.Body.String())
+	}
+	c, w = entryCtx(http.MethodPatch, "/api/maintenance/bulk", map[string]any{"ids": []string{made.ID}, "patch": map[string]any{"odo": 5, "odoUnit": "mi"}}, "")
+	mx.bulkPatch(c)
+	if got, _ := repo.Maintenance.Get(ctx, made.ID); w.Code != http.StatusBadRequest || !near(got.Odo, 1.5, 0.001) {
+		t.Fatalf("bulk miles on an hour meter: %d odo %v, want 400 and 1.5 unchanged (%s)", w.Code, got.Odo, w.Body.String())
 	}
 }

@@ -59,6 +59,17 @@ type Config struct {
 	PartsCreatedInFinance bool
 	KafkaFinanceTopic     string
 
+	// Finance owns the unit catalogue. When FinanceBaseURL is set (FINANCE_BASE_URL,
+	// e.g. http://iag-finance.railway.internal:3006) fleet loads GET /v1/units
+	// with a service token at start and every FinanceUnitsRefresh, so a unit
+	// added in Finance (an hour meter, kWh) becomes usable without a deploy.
+	// FINANCE_UNITS_FOLLOW_EVENTS=true also applies finance.unit.* events from
+	// KafkaFinanceTopic between loads. Unset, the built-in list serves.
+	FinanceBaseURL           string
+	FinanceAudience          string
+	FinanceUnitsRefresh      time.Duration
+	FinanceUnitsFollowEvents bool
+
 	// Procurement integration. When ProcurementIntegrationEnabled is true,
 	// fleet reads back the sourcing requisition procurement imports from an
 	// approved fuel request (origin_system=fleet) so the request detail can
@@ -174,6 +185,10 @@ func Load() (Config, error) {
 		PartsFollowFinance:    strings.EqualFold(os.Getenv("PARTS_FOLLOW_FINANCE"), "true"),
 		PartsCreatedInFinance: strings.EqualFold(os.Getenv("PARTS_CREATED_IN_FINANCE"), "true"),
 		KafkaFinanceTopic:     strings.TrimSpace(envOr("KAFKA_FINANCE_TOPIC", "iag.finance")),
+		FinanceBaseURL:           strings.TrimRight(strings.TrimSpace(os.Getenv("FINANCE_BASE_URL")), "/"),
+		FinanceAudience:          strings.TrimSpace(envOr("FINANCE_AUDIENCE", "iag.finance")),
+		FinanceUnitsRefresh:      time.Duration(secondsOr("FINANCE_UNITS_REFRESH_SEC", 900)) * time.Second,
+		FinanceUnitsFollowEvents: !strings.EqualFold(os.Getenv("FINANCE_UNITS_FOLLOW_EVENTS"), "false"),
 
 		ProcurementBaseURL:            strings.TrimRight(strings.TrimSpace(envOr("PROCUREMENT_BASE_URL", "http://localhost:4009")), "/"),
 		ProcurementAudience:           strings.TrimSpace(envOr("PROCUREMENT_AUDIENCE", "iag.procurement")),
@@ -332,4 +347,12 @@ func parseCutover(raw string) (time.Time, error) {
 		return t.UTC(), nil
 	}
 	return time.Time{}, fmt.Errorf("want an RFC 3339 time or YYYY-MM-DD, got %q", raw)
+}
+
+// secondsOr reads a positive whole number of seconds from the environment.
+func secondsOr(key string, fallback int) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key))); err == nil && n > 0 {
+		return n
+	}
+	return fallback
 }
