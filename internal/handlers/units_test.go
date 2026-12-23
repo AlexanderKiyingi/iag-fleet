@@ -173,16 +173,26 @@ func TestApplyFuelRequestEntryUnits(t *testing.T) {
 
 func TestApplyFuelRequestEntryUnitsOdometer(t *testing.T) {
 	r := models.FuelRequest{RequestedLitres: 10, Odo: 100, OdoUnit: "mi"}
-	if err := applyFuelRequestEntryUnits(&r); err != nil || !near(r.Odo, 160.9, 0.06) || r.OdoUnit != "" {
+	if err := applyFuelRequestEntryUnits(&r, nil); err != nil || !near(r.Odo, 160.9, 0.06) || r.OdoUnit != "" {
 		t.Errorf("miles: %+v %v", r, err)
 	}
 	r = models.FuelRequest{RequestedLitres: 10, Odo: 45210}
-	if err := applyFuelRequestEntryUnits(&r); err != nil || r.Odo != 45210 {
+	if err := applyFuelRequestEntryUnits(&r, nil); err != nil || r.Odo != 45210 {
 		t.Errorf("km by default: %+v %v", r, err)
 	}
 	r = models.FuelRequest{RequestedLitres: 10, Odo: 1, OdoUnit: "gal"}
-	if err := applyFuelRequestEntryUnits(&r); !errors.Is(err, errInvalidUnit) {
+	if err := applyFuelRequestEntryUnits(&r, nil); !errors.Is(err, errInvalidUnit) {
 		t.Errorf("gal as an odometer unit: %v", err)
+	}
+	// An hour-meter vehicle reports its reading in hours; 90 min is 1.5 h and
+	// a distance unit is refused.
+	r = models.FuelRequest{RequestedLitres: 10, Odo: 90, OdoUnit: "min"}
+	if err := applyFuelRequestEntryUnits(&r, hourVehicle); err != nil || !near(r.Odo, 1.5, 0.001) {
+		t.Errorf("minutes on an hour meter: %+v %v", r, err)
+	}
+	r = models.FuelRequest{RequestedLitres: 10, Odo: 100, OdoUnit: "mi"}
+	if err := applyFuelRequestEntryUnits(&r, hourVehicle); !errors.Is(err, errInvalidUnit) {
+		t.Errorf("miles on an hour meter: %v", err)
 	}
 }
 

@@ -1,4 +1,4 @@
--- 0080: vehicle and display units come from Finance's unit catalogue.
+-- 0081: vehicle and display units come from Finance's unit catalogue.
 --
 -- 0077 and 0079 pinned a vehicle's meter to km|mi, its fuel to L|gal and a
 -- user's display choices to km|mi, L|gal with CHECK constraints. Finance owns

@@ -253,17 +253,13 @@ func applyFuelRequestEntryUnits(r *models.FuelRequest, vu *vehicleUnits) error {
 		r.RequestedLitres = uom.Round(r.RequestedLitres*f, placesFor(base))
 		r.EstUnitPrice = uom.Round(r.EstUnitPrice/f, 4)
 	}
-	odoUnit, err := normaliseUnit(r.OdoUnit, unitKm, unitMi)
+	// The odometer at the time of the request follows the vehicle's meter like
+	// every other reading (miles on a km vehicle, minutes on an hour meter).
+	odo, err := toBase(roleMeter, r.Odo, r.OdoUnit, vu)
 	if err != nil {
 		return err
 	}
-	if odoUnit == unitMi {
-		km, err := uom.Default().ConvertValue(r.Odo, unitMi, unitKm)
-		if err != nil {
-			return fmt.Errorf("%w: %v", errInvalidUnit, err)
-		}
-		r.Odo = uom.Round(km, 1)
-	}
+	r.Odo = odo
 	r.Unit, r.OdoUnit = "", ""
 	return nil
 }
