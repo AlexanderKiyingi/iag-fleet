@@ -23,8 +23,23 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Lock waits during a migration. Migrations run before the API listens and
+// Railway's healthcheck window is finite, so a DDL statement must never queue
+// indefinitely behind a long transaction on a hot table (vehicles is written by
+// every tracker ping). Each file waits at most migrationLockTimeout for any one
+// lock, and a file that gives up on a lock is retried from scratch (its
+// transaction rolled back, ledger row included) a few times before the deploy
+// fails. Files that set their own lock_timeout (0080) override this.
+var (
+	migrationLockTimeout = "5s"
+	migrationLockRetries = 6
+	migrationRetryPause  = 2 * time.Second
 )
 
 // schemaMigrationsDDL bootstraps the bookkeeping table on first run.
@@ -134,7 +149,7 @@ func Up(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS) ([]string, error) {
 		prev, ok := applied[m.Version]
 		switch {
 		case !ok:
-			ran, err := apply(ctx, pool, m)
+			ran, err := applyWithLockRetry(ctx, pool, m)
 			if err != nil {
 				return newlyApplied, fmt.Errorf("migration %s: %w", m.Version, err)
 			}
@@ -295,6 +310,30 @@ func loadApplied(ctx context.Context, pool *pgxpool.Pool) (map[string]appliedRow
 
 // apply runs one migration and records it. It reports false, without error,
 // when another replica applied the version while this one waited for the lock.
+// applyWithLockRetry runs apply, retrying when the file gave up waiting for a
+// lock (SQLSTATE 55P03, lock_not_available). The failed attempt rolled back
+// whole, so a retry starts clean.
+func applyWithLockRetry(ctx context.Context, pool *pgxpool.Pool, m Migration) (bool, error) {
+	for attempt := 1; ; attempt++ {
+		ran, err := apply(ctx, pool, m)
+		if err == nil || !isLockTimeout(err) || attempt >= migrationLockRetries {
+			return ran, err
+		}
+		slog.Warn("migration waited too long for a lock; retrying",
+			"version", m.Version, "attempt", attempt, "of", migrationLockRetries)
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(migrationRetryPause):
+		}
+	}
+}
+
+func isLockTimeout(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
+}
+
 func apply(ctx context.Context, pool *pgxpool.Pool, m Migration) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -316,6 +355,11 @@ func apply(ctx context.Context, pool *pgxpool.Pool, m Migration) (bool, error) {
 	}
 	if exists {
 		return false, nil
+	}
+	// Set after the advisory lock (which also honours lock_timeout) so replicas
+	// still wait for each other as long as it takes.
+	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+migrationLockTimeout+"'"); err != nil {
+		return false, fmt.Errorf("set lock_timeout: %w", err)
 	}
 
 	// The ledger row goes in BEFORE the body. A few files (0017, 0024) carry
