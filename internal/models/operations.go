@@ -284,3 +284,27 @@ type TripPOD struct {
 
 func (p TripPOD) GetID() string    { return p.ID }
 func (p *TripPOD) SetID(id string) { p.ID = id }
+
+// FleetIssue is a fault reported against a vehicle (0083): by a driver, an
+// inspection, a fault code or the workshop. It may become a work order, whose
+// readable number it keeps in WorkOrder.
+type FleetIssue struct {
+	ID string `json:"id"                    db:"id" dbcast:"uuid"`
+	// Minted by the database (ISS-2026-000001); an insert always mints and an
+	// update always keeps it, whatever the client sends.
+	IssueNo     string `json:"issueNo,omitempty"     db:"issue_no"`
+	Date        string `json:"date"                  db:"date" dbcast:"date"`
+	VehicleID   string `json:"vehicleId,omitempty"   db:"vehicle_id" dbcast:"uuid"`
+	Source      string `json:"source"                db:"source"`
+	Priority    string `json:"priority"              db:"priority"`
+	Description string `json:"description"           db:"description"`
+	ReportedBy  string `json:"reportedBy,omitempty"  db:"reported_by"`
+	Status      string `json:"status"                db:"status"`
+	WorkOrder   string `json:"workOrder,omitempty"   db:"work_order"`
+	Resolution  string `json:"resolution,omitempty"  db:"resolution"`
+	CreatedAt   string `json:"createdAt" db:"created_at" dbcast:"timestamptz" dbdefault:"true"`
+	UpdatedAt   string `json:"updatedAt" db:"updated_at" dbcast:"timestamptz" dbdefault:"true"`
+}
+
+func (f FleetIssue) GetID() string    { return f.ID }
+func (f *FleetIssue) SetID(id string) { f.ID = id }

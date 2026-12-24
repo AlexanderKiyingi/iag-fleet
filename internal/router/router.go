@@ -228,6 +228,9 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 
 	handlers.NewComplianceResource(repo).Register(api, "/compliance")
 
+	// The issues register (0083): faults reported against a vehicle.
+	handlers.NewIssueResource(repo).Register(api, "/issues")
+
 	// Operations records and the carrier master (0057).
 	handlers.RegisterOperationsResources(api, repo)
 	// JMP waypoint library (0060) — researched places, not geofences.
