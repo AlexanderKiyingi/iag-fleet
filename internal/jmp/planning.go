@@ -330,3 +330,7 @@ func ComputeExpectedDays(startDate, endDate string) int {
 	}
 	return d
 }
+
+// LPer100KmDefault is the fuel use per 100 km the plan assumes when a vehicle
+// has none of its own (FLEET_JMP_L_PER_100KM, default 32).
+func LPer100KmDefault() float64 { return lPer100KmDefault() }

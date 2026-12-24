@@ -29,6 +29,9 @@ func (a *Admin) Register(rg *gin.RouterGroup) {
 	rg.GET("/audit", auth.RequirePerm("view_audit_entry"), a.listAudit)
 	rg.GET("/audit/search", auth.RequirePerm("view_audit_entry"), a.searchAudit)
 	rg.GET("/admin/audit-logs", auth.RequirePerm("view_audit_entry"), a.listAPIAuditLogs)
+	// Every setting, for IAG Admin's Fleet page. Same guard as the audit log:
+	// this service has no separate admin-read permission.
+	rg.GET("/admin/settings", auth.RequirePerm("view_audit_entry"), gin.WrapF(SettingsRegistry(a.Config).Handler()))
 	// POST /audit was deliberately removed: the audit log is append-only-
 	// by-system. Every domain action that should be auditable goes through
 	// Repository.LogBest from the relevant handler. Letting clients write
