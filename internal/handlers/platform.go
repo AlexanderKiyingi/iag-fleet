@@ -23,6 +23,7 @@ func (p *Platform) Register(rg *gin.RouterGroup) {
 	rg.PUT("/users/me/profile", auth.RequireUser(), p.updateProfile)
 	rg.GET("/users/me/display-units", auth.RequireUser(), p.getDisplayUnits)
 	rg.PUT("/users/me/display-units", auth.RequireUser(), p.putDisplayUnits)
+	rg.GET("/units", auth.RequireUser(), p.getUnits)
 }
 
 func (p *Platform) me(c *gin.Context) {

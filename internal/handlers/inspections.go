@@ -41,8 +41,8 @@ func (h *Inspections) Register(rg *gin.RouterGroup) {
 		},
 		// The odometer may be typed in miles (odoUnit); stored in km.
 		EntryUnits:   []EntryUnitSpec{OdoEntryUnits("odo")},
-		BeforeCreate: InspectionUnitsHook,
-		BeforeUpdate: InspectionUnitsHook,
+		BeforeCreate: InspectionUnitsHook(h.Repo),
+		BeforeUpdate: InspectionUnitsHook(h.Repo),
 	}
 	ins.Register(rg, "/inspections")
 

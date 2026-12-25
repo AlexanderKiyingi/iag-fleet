@@ -17,6 +17,8 @@ import (
 
 	"github.com/alvor-technologies/iag-platform-go/authclient"
 	platformotel "github.com/alvor-technologies/iag-platform-go/otel"
+	platformserviceauth "github.com/alvor-technologies/iag-platform-go/serviceauth"
+	"github.com/alvor-technologies/iag-platform-go/uom"
 	"github.com/iag/fleet-iot/iot"
 	"github.com/iag/fleet-tool/backend/db"
 	"github.com/iag/fleet-tool/backend/internal/approvals"
@@ -202,17 +204,49 @@ func main() {
 		}
 	}
 
+	// Finance owns the unit catalogue: load its units (hour meters, kWh, a new
+	// mass unit) at start and on a timer, and apply finance.unit.* events.
+	// Without service credentials it is skipped with a warning rather than
+	// stopping the boot (the token client refuses to be built without them).
+	if cfg.FinanceBaseURL != "" && (cfg.AuthTokenURL == "" || cfg.ServiceClientID == "" || cfg.ServiceClientSecret == "") {
+		slog.Warn("FINANCE_BASE_URL set but AUTH_TOKEN_URL / SERVICE_CLIENT_ID / SERVICE_CLIENT_SECRET are not — units stay on the built-in list")
+		cfg.FinanceBaseURL = ""
+	}
+	if cfg.FinanceBaseURL != "" {
+		finTokens := platformserviceauth.NewClient(platformserviceauth.Options{
+			TokenURL:     cfg.AuthTokenURL,
+			ClientID:     cfg.ServiceClientID,
+			ClientSecret: cfg.ServiceClientSecret,
+			Audience:     cfg.FinanceAudience,
+			HTTPClient:   &http.Client{Timeout: 10 * time.Second},
+		})
+		go uom.RunRefresher(appCtx, cfg.FinanceUnitsRefresh, func(ctx context.Context) ([]uom.Unit, map[string]string, error) {
+			return uom.FetchFinanceUnits(ctx, nil, cfg.FinanceBaseURL, func(ctx context.Context) (string, error) {
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, cfg.FinanceBaseURL, nil)
+				if err := finTokens.AuthorizeRequest(ctx, req); err != nil {
+					return "", err
+				}
+				return strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "), nil
+			})
+		}, slog.Default())
+		slog.Info("units follow finance", "finance", cfg.FinanceBaseURL, "refresh", cfg.FinanceUnitsRefresh, "events", cfg.FinanceUnitsFollowEvents)
+	}
+
 	// Finance owns stock items: keep parts linked to them and their names and
-	// SKUs in step. Independent of warehouse delegation.
-	if cfg.PartsFollowFinance {
+	// SKUs in step; the same consumer applies unit events. Independent of
+	// warehouse delegation.
+	if followUnitEvents := cfg.FinanceBaseURL != "" && cfg.FinanceUnitsFollowEvents; cfg.PartsFollowFinance || followUnitEvents {
 		if len(cfg.KafkaBrokers) > 0 {
-			go consumer.NewFinanceItems(consumer.Config{
+			fc := consumer.NewFinanceItems(consumer.Config{
 				Brokers: cfg.KafkaBrokers,
 				GroupID: strings.TrimSpace(os.Getenv("FINANCE_ITEMS_CONSUMER_GROUP")),
 				Topic:   cfg.KafkaFinanceTopic,
-			}, repo).Run(appCtx)
+			}, repo)
+			fc.Units = followUnitEvents
+			fc.SkipParts = !cfg.PartsFollowFinance
+			go fc.Run(appCtx)
 		} else {
-			slog.Warn("PARTS_FOLLOW_FINANCE set but KAFKA_BROKERS unset — parts will not follow finance")
+			slog.Warn("PARTS_FOLLOW_FINANCE / unit events set but KAFKA_BROKERS unset — parts and units will not follow finance events")
 		}
 	}
 

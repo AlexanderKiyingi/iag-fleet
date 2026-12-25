@@ -53,7 +53,9 @@ func ReconcileFuel(ctx context.Context, db store.FuelDB, lookbackDays int, vehic
 	}
 	tankByVeh := make(map[string]int, len(vehicles))
 	trackerByVeh := make(map[string]bool, len(vehicles))
+	vehByID := make(map[string]models.Vehicle, len(vehicles))
 	for _, v := range vehicles {
+		vehByID[v.ID] = v
 		if vehicleID != "" && v.ID != vehicleID {
 			continue
 		}
@@ -89,6 +91,9 @@ func ReconcileFuel(ctx context.Context, db store.FuelDB, lookbackDays int, vehic
 				telL = fuelpkg.LoadTelemetryLitres(ctx, repo, *rec.FuelEventID)
 			}
 			actx := fuelpkg.BuildAnomalyContextFromHistory(&rec, allFuel, tank, tracked, telL)
+			if v, ok := vehByID[vehID]; ok {
+				actx.ForVehicle(v)
+			}
 			actx.CheckTelemetryMissing = tracked
 			if hint, ok := nearestDropHint(dropHints[vehID], rec.Date); ok {
 				actx.TelemetryDrop = hint

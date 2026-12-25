@@ -44,7 +44,8 @@ func Enrich(ctx context.Context, j *models.JMP, osrmBaseURL string, vehicle *mod
 			}
 		}
 	}
-	if j.FuelEstimateL <= 0 && j.DistanceKm > 0 {
+	// The estimate is litres of diesel/petrol: none for a battery vehicle.
+	if j.FuelEstimateL <= 0 && j.DistanceKm > 0 && (vehicle == nil || vehicle.BurnsVolume()) {
 		j.FuelEstimateL = math.Round(estimateFuelLitres(j.DistanceKm, vehicle)*10) / 10
 	}
 	RecalculateBudget(j)
@@ -329,3 +330,7 @@ func ComputeExpectedDays(startDate, endDate string) int {
 	}
 	return d
 }
+
+// LPer100KmDefault is the fuel use per 100 km the plan assumes when a vehicle
+// has none of its own (FLEET_JMP_L_PER_100KM, default 32).
+func LPer100KmDefault() float64 { return lPer100KmDefault() }

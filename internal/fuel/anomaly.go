@@ -67,7 +67,7 @@ func collectAnomalyHits(rec *models.FuelRecord, ctx AnomalyContext, base float64
 
 	add(10, "odo-regression", "ODO lower than previous fill", checkOdoRegression(rec, ctx))
 	add(20, "odo-stale", "No distance since previous fill", checkOdoStale(rec, ctx))
-	add(30, "tank-overflow", fmt.Sprintf("Fill exceeds tank capacity (%d L)", ctx.TankCapacityLitres), checkTankOverflow(rec, ctx))
+	add(30, "tank-overflow", fmt.Sprintf("Fill exceeds tank capacity (%d %s)", ctx.TankCapacityLitres, ctx.unit()), checkTankOverflow(rec, ctx))
 	if d := ctx.TelemetryDrop; d != nil && !historyHasFuelEventNote(rec, d.EventID) {
 		litres := math.Abs(d.DeltaLitres)
 		add(35, "telemetry-drop",
@@ -76,14 +76,14 @@ func collectAnomalyHits(rec *models.FuelRecord, ctx AnomalyContext, base float64
 	}
 	add(40, "telemetry-mismatch", "Ledger litres differ from telemetry refuel", checkTelemetryMismatch(rec, ctx))
 	add(50, "telemetry-missing", "No telemetry refuel detected for tracked vehicle", checkTelemetryMissing(rec, ctx))
-	if kmpl, _, ok := PairedKmPerLitre(ctx.PriorFill, rec); ok && checkEfficiencyLow(rec, ctx) {
+	if kmpl, _, ok := PairedKmPerLitre(ctx.PriorFill, rec); ok && !ctx.NoEfficiency && checkEfficiencyLow(rec, ctx) {
 		add(60, "efficiency-low", fmt.Sprintf("Low efficiency %.1f km/L vs %.1f avg", kmpl, ctx.AvgKmPerLitre), true)
 	}
-	if kmpl, _, ok := PairedKmPerLitre(ctx.PriorFill, rec); ok && checkEfficiencyHigh(rec, ctx) {
+	if kmpl, _, ok := PairedKmPerLitre(ctx.PriorFill, rec); ok && !ctx.NoEfficiency && checkEfficiencyHigh(rec, ctx) {
 		add(65, "efficiency-high", fmt.Sprintf("High efficiency %.1f km/L vs %.1f avg", kmpl, ctx.AvgKmPerLitre), true)
 	}
-	add(70, "price-high", "Price deviation", rec.Litres > 0 && math.Abs(rec.UnitPrice-base) > 500)
-	add(80, "volume-low", "Low litres", rec.Litres > 0 && rec.Litres < VolumeLowThreshold(ctx.TankCapacityLitres))
+	add(70, "price-high", "Price deviation", rec.Litres > 0 && !ctx.NoPriceCheck && math.Abs(rec.UnitPrice-base) > 500)
+	add(80, "volume-low", "Low quantity", rec.Litres > 0 && rec.Litres < VolumeLowThreshold(ctx.TankCapacityLitres))
 	if volHigh := VolumeHighThreshold(ctx.TankCapacityLitres); volHigh > 0 {
 		add(90, "volume-high", "Large refill", rec.Litres > volHigh)
 	}
@@ -175,7 +175,9 @@ func BaseDieselPriceUGX() float64 {
 
 func tankOverflowRatio() float64 { return envFloat("FLEET_FUEL_TANK_OVERFLOW_RATIO", 1.05) }
 
-func telemetryLitresTolerance() float64 { return envFloat("FLEET_FUEL_TELEMETRY_LITRES_TOLERANCE", 0.20) }
+func telemetryLitresTolerance() float64 {
+	return envFloat("FLEET_FUEL_TELEMETRY_LITRES_TOLERANCE", 0.20)
+}
 
 func efficiencyLowRatio() float64 { return envFloat("FLEET_FUEL_EFFICIENCY_LOW_RATIO", 0.70) }
 
@@ -204,4 +206,11 @@ func envInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+func (c AnomalyContext) unit() string {
+	if c.FuelUnit == "" {
+		return "L"
+	}
+	return c.FuelUnit
 }

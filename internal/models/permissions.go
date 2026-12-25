@@ -33,6 +33,8 @@ var crudEntities = []string{
 	// to iag-logistics-service, which checks logistics.* codenames.
 	// Vehicle pools (0073): which team may use which vehicle, when.
 	"vehicle_pool", "vehicle_pool_member", "vehicle_cost_rate",
+	// The issues register (0083).
+	"fleet_issue",
 }
 
 var workflowPermissions = []PermissionDescriptor{

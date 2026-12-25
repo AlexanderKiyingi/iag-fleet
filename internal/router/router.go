@@ -198,8 +198,8 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 		},
 		// The odometer may be typed in miles (odoUnit); stored in km.
 		EntryUnits:   []handlers.EntryUnitSpec{handlers.OdoEntryUnits("odo")},
-		BeforeCreate: handlers.MaintenanceUnitsHook,
-		BeforeUpdate: handlers.MaintenanceUnitsHook,
+		BeforeCreate: handlers.MaintenanceUnitsHook(repo),
+		BeforeUpdate: handlers.MaintenanceUnitsHook(repo),
 	}).Register(api, "/maintenance")
 
 	handlers.NewPartResource(repo, handlers.PartRules{
@@ -234,6 +234,9 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 	}).Register(api, "/safety")
 
 	handlers.NewComplianceResource(repo).Register(api, "/compliance")
+
+	// The issues register (0083): faults reported against a vehicle.
+	handlers.NewIssueResource(repo).Register(api, "/issues")
 
 	// Operations records and the carrier master (0057).
 	handlers.RegisterOperationsResources(api, repo)

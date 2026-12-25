@@ -173,7 +173,7 @@ func validateFuelValues(rec *models.FuelRecord) error {
 }
 
 func validateFuelRecord(ctx context.Context, repo *store.Repository, rec *models.FuelRecord, excludeID string) error {
-	if err := applyFuelEntryUnits(rec); err != nil {
+	if err := applyFuelEntryUnits(rec, lookupVehicleUnits(ctx, repo, rec.VehicleID)); err != nil {
 		return err
 	}
 	if err := validateFuelCardLink(ctx, repo, rec.FuelCardID, rec.VehicleID, rec.DriverID); err != nil {
@@ -679,7 +679,7 @@ func normalizeTripKind(t *models.Trip) error {
 // vehicle is free on its date (pools.go).
 func TripBeforeCreate(repo *store.Repository) func(*gin.Context, *models.Trip) error {
 	return func(c *gin.Context, t *models.Trip) error {
-		if err := applyTripEntryUnits(t); err != nil {
+		if err := applyTripEntryUnits(t, lookupVehicleUnits(c.Request.Context(), repo, t.VehicleID)); err != nil {
 			return err
 		}
 		if err := RequireTripRefs(c, t); err != nil {
@@ -693,7 +693,7 @@ func TripBeforeCreate(repo *store.Repository) func(*gin.Context, *models.Trip) e
 // again only when the vehicle, date, pool or override changed.
 func TripBeforeUpdate(repo *store.Repository) func(*gin.Context, *models.Trip) error {
 	return func(c *gin.Context, t *models.Trip) error {
-		if err := applyTripEntryUnits(t); err != nil {
+		if err := applyTripEntryUnits(t, lookupVehicleUnits(c.Request.Context(), repo, t.VehicleID)); err != nil {
 			return err
 		}
 		if err := RequireTripRefsOnUpdate(c, t); err != nil {

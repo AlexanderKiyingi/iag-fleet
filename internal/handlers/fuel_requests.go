@@ -51,7 +51,7 @@ func NewFuelRequests(repo *store.Repository, bus *events.Bus, records *FuelRecor
 			Collection: repo.FuelRequests,
 			Entity:     "fuel_request",
 			IDPrefix:   "FREQ",
-			EntryUnits: []EntryUnitSpec{FuelEntryUnits("requestedLitres", "estUnitPrice")},
+			EntryUnits: []EntryUnitSpec{FuelEntryUnits("requestedLitres", "estUnitPrice"), OdoEntryUnits("odo")},
 		},
 		Repo:        repo,
 		Events:      bus,
@@ -313,7 +313,7 @@ func (f *FuelRequests) get(c *gin.Context) {
 }
 
 func (f *FuelRequests) beforeCreate(c *gin.Context, rec *models.FuelRequest) error {
-	if err := applyFuelRequestEntryUnits(rec); err != nil {
+	if err := applyFuelRequestEntryUnits(rec, lookupVehicleUnits(c.Request.Context(), f.Repo, rec.VehicleID)); err != nil {
 		return err
 	}
 	user := currentUser(c, f.Repo)
@@ -333,6 +333,12 @@ func (f *FuelRequests) beforeCreate(c *gin.Context, rec *models.FuelRequest) err
 	}
 	if rec.RequesterName == "" {
 		rec.RequesterName = user
+	}
+	// The reading is what the fill-up, the efficiency figures and the next
+	// service are checked against, so a new request must carry one. Requests
+	// from before 0080 have none and stay editable without it.
+	if rec.Odo <= 0 {
+		return fmt.Errorf("%w: odo: the vehicle's current odometer reading is required", errInvalidFuelRequest)
 	}
 	return f.validate(c.Request.Context(), rec)
 }
@@ -397,7 +403,7 @@ func (f *FuelRequests) linkToServiceRequest(ctx context.Context, rec *models.Fue
 // through the lifecycle endpoints; a raw status edit is rejected so the
 // approver/fulfilment bookkeeping (approvedBy, fuelRecordId) can't be bypassed.
 func (f *FuelRequests) beforeUpdate(c *gin.Context, rec *models.FuelRequest) error {
-	if err := applyFuelRequestEntryUnits(rec); err != nil {
+	if err := applyFuelRequestEntryUnits(rec, lookupVehicleUnits(c.Request.Context(), f.Repo, rec.VehicleID)); err != nil {
 		return err
 	}
 	return f.validate(c.Request.Context(), rec)
@@ -421,6 +427,38 @@ func (f *FuelRequests) validate(ctx context.Context, rec *models.FuelRequest) er
 	}
 	if err := validateFuelCardLink(ctx, f.Repo, rec.FuelCardID, rec.VehicleID, rec.DriverID); err != nil {
 		return fmt.Errorf("%w: %v", errInvalidFuelRequest, err)
+	}
+	return f.validateOdo(ctx, rec)
+}
+
+// validateOdo refuses a reading below a fill-up logged for the same vehicle
+// on an earlier day than the request was raised: odometers only go up. Same-day
+// fill-ups are not compared (the order within the day is not known), and a
+// request with no reading or no date is left alone.
+func (f *FuelRequests) validateOdo(ctx context.Context, rec *models.FuelRequest) error {
+	if rec.Odo < 0 {
+		return fmt.Errorf("%w: odo must not be negative", errInvalidFuelRequest)
+	}
+	if rec.Odo == 0 || rec.VehicleID == "" || len(rec.SubmittedAt) < 10 {
+		return nil
+	}
+	raised, err := parseDate(rec.SubmittedAt[:10])
+	if err != nil {
+		return nil
+	}
+	fills, err := f.Repo.Fuel.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, o := range fills {
+		if o.VehicleID != rec.VehicleID || o.Odo <= rec.Odo {
+			continue
+		}
+		od, e := parseDate(o.Date)
+		if e != nil || !od.Before(raised) {
+			continue
+		}
+		return fmt.Errorf("%w: odo %.0f km is below the fill-up reading %.0f km on %s", errInvalidFuelRequest, rec.Odo, o.Odo, o.Date)
 	}
 	return nil
 }
@@ -660,6 +698,12 @@ func (f *FuelRequests) fulfill(c *gin.Context) {
 	if body.Station != "" {
 		station = body.Station
 	}
+	// The pump reading when given; otherwise the reading taken when the
+	// request was raised, so the fill-up still has one for efficiency.
+	odo := body.Odo
+	if odo <= 0 {
+		odo = req.Odo
+	}
 	date := body.Date
 	if date == "" {
 		date = time.Now().UTC().Format("2006-01-02")
@@ -681,7 +725,7 @@ func (f *FuelRequests) fulfill(c *gin.Context) {
 		Total:     litres * unitPrice,
 		Station:   station,
 		Invoice:   body.Invoice,
-		Odo:       body.Odo,
+		Odo:       odo,
 		Notes:     "Fulfils fuel request " + id,
 	}
 	created, err := f.records.CreateRecord(c, &rec, events.FuelRecordedOrigin{

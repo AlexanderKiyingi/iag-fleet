@@ -112,3 +112,10 @@ fields read the new columns).
 
 `0078` adds `part_base_unit_changes`, the ledger that makes Finance's
 `finance.stock_item.base_unit_changed` apply once per `change_id`. Additive.
+
+`0080` drops the CHECK constraints on `vehicles.meter_unit` / `fuel_unit` and on
+`user_display_units.distance` / `fuel` / `economy` (found by definition, not by
+name) and adds `user_display_units.energy` / `energy_economy`. A vehicle's meter
+is now any length or time unit and its fuel any volume or energy unit of
+Finance's catalogue, validated by the API. Catalogue-only: no rewrite, constraint
+drops wait at most 3 s for their lock and retry.

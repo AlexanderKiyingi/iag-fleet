@@ -146,7 +146,7 @@ func (f *FuelRecords) bulkCreate(c *gin.Context) {
 		})
 		accum := append([]models.FuelRecord(nil), existingByVeh[batch[0].VehicleID]...)
 		for _, rec := range batch {
-			if err := applyFuelEntryUnits(rec); err != nil {
+			if err := applyFuelEntryUnits(rec, lookupVehicleUnits(ctx, f.inner.Repo, rec.VehicleID)); err != nil {
 				respondMutationError(c, err)
 				return
 			}
@@ -308,7 +308,9 @@ func (f *FuelRecords) enrichFuelRecord(ctx context.Context, rec *models.FuelReco
 	var err error
 	if batchHistory != nil {
 		tank, tracked := 0, false
+		var vehicle *models.Vehicle
 		if veh, e := f.inner.Repo.Vehicles.Get(ctx, rec.VehicleID); e == nil {
+			vehicle = &veh
 			if veh.TankCapacityLitres != nil {
 				tank = *veh.TankCapacityLitres
 			}
@@ -319,6 +321,9 @@ func (f *FuelRecords) enrichFuelRecord(ctx context.Context, rec *models.FuelReco
 			telL = fueldetect.LoadTelemetryLitres(ctx, f.inner.Repo, *rec.FuelEventID)
 		}
 		actx = fueldetect.BuildAnomalyContextFromHistory(rec, batchHistory, tank, tracked, telL)
+		if vehicle != nil {
+			actx.ForVehicle(*vehicle)
+		}
 	} else {
 		actx, err = fueldetect.BuildAnomalyContext(ctx, f.inner.Repo, rec)
 		if err != nil {
