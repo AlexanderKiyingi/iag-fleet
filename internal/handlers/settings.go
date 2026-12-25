@@ -40,6 +40,15 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 		return func() any { return strings.TrimSpace(os.Getenv(key)) }
 	}
 	return settings.New("iag-fleet",
+		// Approvals
+		settings.Setting{
+			Key: "APPROVAL_CHAINS_FROM_DB", Group: "Approvals", Kind: settings.Bool, Default: "false",
+			Label:       "Use the approval chains set in IAG Admin",
+			Description: "Approvals follow the chains admins edit in IAG Admin (who approves, in what order, above which amounts), each record keeping the chain version it started on. Off: the built-in rules apply. Turn on one service at a time after a rehearsal.",
+			Critical:    true,
+			Current:     func() any { return c.ApprovalChainsFromDB },
+		},
+
 		// Fuel: authorisation and spending
 		settings.Setting{
 			Key: "FUEL_AUTHORIZATION_GATE_ENABLED", Group: "Fuel", Kind: settings.Bool, Default: "false",
