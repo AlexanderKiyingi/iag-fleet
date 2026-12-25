@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
 	"github.com/iag/fleet-iot/iot"
+	"github.com/iag/fleet-tool/backend/internal/approvals"
 	"github.com/iag/fleet-tool/backend/internal/auth"
 	"github.com/iag/fleet-tool/backend/internal/cache"
 	"github.com/iag/fleet-tool/backend/internal/config"
@@ -58,6 +59,9 @@ type Options struct {
 	// procurement-status enrichment.
 	Procurement *procurementclient.Client
 	Platform    platform.Services
+	// Approvals runs the approval gates on stored chains. nil unless
+	// APPROVAL_CHAINS_FROM_DB is on; then every gate behaves as before.
+	Approvals *approvals.Gates
 	// Lifecycle bounds the background goroutines New starts (currently the
 	// shared fleet snapshot). Defaults to context.Background(); pass a
 	// cancellable context from main so they stop on shutdown, and from tests
@@ -178,7 +182,10 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 
 	fuelRecords := handlers.NewFuelRecords(repo, opts.Events)
 	fuelRecords.Register(api, "/fuel")
-	handlers.NewFuelRequests(repo, opts.Events, fuelRecords, opts.Procurement, opts.Config).Register(api)
+	fuelRequests := handlers.NewFuelRequests(repo, opts.Events, fuelRecords, opts.Procurement, opts.Config)
+	fuelRequests.Chains = opts.Approvals
+	fuelRequests.Register(api)
+	handlers.MountApprovalChains(api, opts.Approvals)
 
 	(&handlers.Resource[models.MaintenanceItem, *models.MaintenanceItem]{
 		Repo: repo, Collection: repo.Maintenance, Entity: "maintenance_item", IDPrefix: "MX",
@@ -248,7 +255,7 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 
 	(&handlers.Admin{Repo: repo, Cache: opts.Cache, Config: opts.Config}).Register(api)
 	(&handlers.Reference{Cache: opts.Cache, TTL: opts.TTLReference}).Register(api)
-	(&handlers.Workflows{Repo: repo, Events: opts.Events, RoutingOSRMURL: opts.RoutingOSRMURL, Config: opts.Config, Warehouse: opts.Warehouse, IoTStore: opts.IoTStore, IoTHub: opts.IoTHub}).Register(api)
+	(&handlers.Workflows{Chains: opts.Approvals, Repo: repo, Events: opts.Events, RoutingOSRMURL: opts.RoutingOSRMURL, Config: opts.Config, Warehouse: opts.Warehouse, IoTStore: opts.IoTStore, IoTHub: opts.IoTHub}).Register(api)
 	(&handlers.Inspections{Repo: repo}).Register(api)
 	(&handlers.PMSchedules{Repo: repo, Events: opts.Events}).Register(api)
 	(&handlers.Dashboard{Repo: repo, Cache: opts.Cache, TTL: opts.TTLDashboard}).Register(api)

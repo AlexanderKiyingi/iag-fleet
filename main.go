@@ -21,6 +21,7 @@ import (
 	"github.com/alvor-technologies/iag-platform-go/uom"
 	"github.com/iag/fleet-iot/iot"
 	"github.com/iag/fleet-tool/backend/db"
+	"github.com/iag/fleet-tool/backend/internal/approvals"
 	"github.com/iag/fleet-tool/backend/internal/cache"
 	"github.com/iag/fleet-tool/backend/internal/config"
 	"github.com/iag/fleet-tool/backend/internal/consumer"
@@ -285,7 +286,22 @@ func main() {
 		})
 	}
 
+	var approvalGates *approvals.Gates
+	if cfg.ApprovalChainsFromDB {
+		// A chainstore that cannot start would leave the gates on rules nobody
+		// is editing any more; refuse to start instead of guessing.
+		seedCtx, seedCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		approvalGates, err = approvals.New(seedCtx, operationalPool)
+		seedCancel()
+		if err != nil {
+			slog.Error("approval chains: cannot start", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("approval chains: stored chains on (APPROVAL_CHAINS_FROM_DB)")
+	}
+
 	r := router.New(repo, router.Options{
+		Approvals:           approvalGates,
 		Config:              cfg,
 		AllowedOrigin:       cfg.CORSOrigin,
 		PlatformAuth:        platformAuth,

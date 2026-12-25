@@ -45,6 +45,7 @@ var workflowPermissions = []PermissionDescriptor{
 	{Name: "fleet.withdraw_logistics_requests", Description: "Withdraw any vehicle request Logistics sent Fleet, not only your own"},
 	{Name: "fleet.withdraw_distribution_requests", Description: "Withdraw any vehicle request Distribution sent Fleet, not only your own"},
 	{Name: "fleet.approve_mileage_jmp", Description: "Approve JMP mileage claims"},
+	{Name: "fleet.manage_approval_chains", Description: "Change who approves fleet requests, journeys and fuel, and in what order"},
 	{Name: "fleet.approve_fuel_request", Description: "Approve or reject fuel requests"},
 	{Name: "fleet.approve_service_request", Description: "Approve or reject service requests"},
 	{Name: "fleet.approve_assignment", Description: "Approve the vehicle/driver assignment"},
