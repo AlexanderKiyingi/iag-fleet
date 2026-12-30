@@ -144,3 +144,111 @@ func TestIntegration_RequestEmails(t *testing.T) {
 		t.Fatalf("no mailbox: %q %q", to, audience)
 	}
 }
+
+// Fleet Settings → Request emails: once a list has people on it, they are told
+// instead of the desk, and an approved fuel request reaches Procurement's list.
+func TestIntegration_RequestEmailLists(t *testing.T) {
+	pool, done := testdb.Pool(t)
+	defer done()
+	testdb.TruncateRegistry(t, pool)
+	if _, err := pool.Exec(context.Background(), `TRUNCATE request_email_lists`); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NOTIFY_DEFAULT_RECIPIENT", "")
+	repo, ctx := store.NewRepository(pool), context.Background()
+	veh, err := repo.Vehicles.Add(ctx, remediationVehicle("UBA 002A"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := events.New(events.Config{Brokers: []string{"unused:9092"}, Enabled: true})
+	sent := &sentEmails{}
+	bus.SetOutbox(sent)
+	claims := &platformauth.Claims{PrincipalType: platformauth.PrincipalUser, Name: "Asha", Email: "asha@example.test", IsSuperuser: true}
+	var perms []string
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set(ctxkeys.Claims, claims)
+		c.Set(ctxkeys.UserID, uuid.New())
+		c.Set(ctxkeys.Permissions, perms)
+	})
+	api := r.Group("/api")
+	RegisterRequestEmails(api, repo)
+	NewFuelRequests(repo, bus, nil, nil, config.Config{}).Register(api)
+
+	raise := func(approve bool) map[string]any {
+		t.Helper()
+		w := do(r, http.MethodPost, "/api/fuel-requests", gin.H{"vehicleId": veh.ID, "requesterName": "Okello", "requestedLitres": 40, "estTotal": 200000, "odo": 1200})
+		var fr map[string]any
+		if _ = json.Unmarshal(w.Body.Bytes(), &fr); w.Code != 201 {
+			t.Fatalf("create: %d %s", w.Code, w.Body)
+		}
+		if approve {
+			if w = do(r, http.MethodPost, "/api/fuel-requests/"+fr["id"].(string)+"/approve", gin.H{"approved": true}); w.Code != 200 {
+				t.Fatalf("approve: %d %s", w.Code, w.Body)
+			}
+		}
+		return fr
+	}
+	told := func() (out []string) {
+		for _, d := range sent.all {
+			a, _ := d["audience"].(string)
+			out = append(out, d["recipient"].(string)+a)
+		}
+		sent.all = nil
+		return out
+	}
+	want := func(got []string, want ...string) {
+		t.Helper()
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Fatalf("told %v, want %v", got, want)
+		}
+	}
+
+	raise(true)
+	want(told(), "approvals.fleet", "asha@example.test", "approvals.procurement")
+
+	put := func(code int, body any) string {
+		t.Helper()
+		w := do(r, http.MethodPut, "/api/request-emails", body)
+		if w.Code != code {
+			t.Fatalf("put: %d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	put(200, gin.H{"fuel": []string{" a@example.test ", "A@example.test", "b@example.test"}, "procurement": []string{"buyer@example.test"}})
+	if w := do(r, http.MethodGet, "/api/request-emails", nil); w.Body.String() != `{"fuel":["a@example.test","b@example.test"],"procurement":["buyer@example.test"],"vehicle":[]}` {
+		t.Fatalf("stored %s", w.Body)
+	}
+	fr := raise(true)
+	last := sent.all[len(sent.all)-1]["variables"].(map[string]any)
+	if b := last["Body"].(string); strings.Contains(b, fr["id"].(string)) || !strings.Contains(b, "UGX 200000") || !strings.Contains(last["Title"].(string), fr["requestNo"].(string)) {
+		t.Errorf("procurement email: %v", last)
+	}
+	want(told(), "a@example.test", "b@example.test", "asha@example.test", "buyer@example.test")
+
+	// Refused whole, in words, leaving what was there.
+	for _, bad := range []string{"not-an-address", "admin@iag.local", "Asha <asha@example.test>"} {
+		if msg := put(400, gin.H{"fuel": []string{}, "vehicle": []string{bad}}); !strings.Contains(msg, "cannot") && !strings.Contains(msg, "can receive mail") {
+			t.Errorf("%s: %s", bad, msg)
+		}
+	}
+	put(400, gin.H{"everyone": []string{"a@example.test"}})
+	raise(false)
+	want(told(), "a@example.test", "b@example.test")
+
+	// Emptied: back to the desk.
+	put(200, gin.H{"fuel": []string{}})
+	raise(false)
+	want(told(), "approvals.fleet")
+
+	var logged int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_entries WHERE entity = 'request_emails'`).Scan(&logged); err != nil || logged != 2 {
+		t.Errorf("activity log has %d list changes (%v), want 2", logged, err)
+	}
+
+	claims.IsSuperuser, perms = false, []string{"fleet.view_vehicle"}
+	if w := do(r, http.MethodGet, "/api/request-emails", nil); w.Code != 403 {
+		t.Errorf("without the permission: %d", w.Code)
+	}
+}

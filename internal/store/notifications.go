@@ -167,7 +167,7 @@ func (s *NotificationsStore) RecipientEmail(ctx context.Context, userID string) 
 	return email, err
 }
 
-// RegisterRecipient records a platform user for in-app notification fan-out.
+// RememberSender keeps the address on the sign-in that sent a request.
 func (s *NotificationsStore) RememberSender(ctx context.Context, requestType, requestID, email string) error {
 	_, err := s.pool.Exec(ctx, `
         INSERT INTO request_senders (request_type, request_id, email) VALUES ($1, $2, $3)
@@ -187,6 +187,42 @@ func (s *NotificationsStore) SenderEmail(ctx context.Context, requestType, reque
 	return email, err
 }
 
+// EmailLists returns who is emailed about requests, by list.
+func (s *NotificationsStore) EmailLists(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT list, emails FROM request_email_lists`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var list string
+		var emails []string
+		if err := rows.Scan(&list, &emails); err != nil {
+			return nil, err
+		}
+		out[list] = emails
+	}
+	return out, rows.Err()
+}
+
+// PutEmailLists replaces the lists given, all or none.
+func (s *NotificationsStore) PutEmailLists(ctx context.Context, lists map[string][]string, user string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for list, emails := range lists {
+			if _, err := tx.Exec(ctx, `
+                INSERT INTO request_email_lists (list, emails, updated_by) VALUES ($1, $2, $3)
+                ON CONFLICT (list) DO UPDATE
+                    SET emails = EXCLUDED.emails, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+				list, emails, user); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// RegisterRecipient records a platform user for in-app notification fan-out.
 func (s *NotificationsStore) RegisterRecipient(ctx context.Context, userID, email string) error {
 	_, err := s.pool.Exec(ctx, `
         INSERT INTO notification_recipients (user_id, email, registered_at)
