@@ -102,6 +102,18 @@ func (c *Client) GetRequisitionByOrigin(ctx context.Context, originRef string) (
 	return out, err
 }
 
+// Check signs in to procurement and asks for a request that cannot exist, the
+// same call a fuel request makes. "Not found" is the healthy answer.
+func (c *Client) Check(ctx context.Context) error {
+	if _, err := c.GetRequisitionByOrigin(ctx, "connection-check"); err != nil && !errors.Is(err, ErrRequisitionNotFound) {
+		return err
+	}
+	return nil
+}
+
+// BaseURL is the procurement address in use.
+func (c *Client) BaseURL() string { return c.baseURL }
+
 func (c *Client) do(ctx context.Context, method, path string, out any) error {
 	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
 	if err != nil {

@@ -311,6 +311,8 @@ func (f *FuelRequests) get(c *gin.Context) {
 		if req, perr := f.procurement.GetRequisitionByOrigin(c.Request.Context(), id); perr == nil {
 			rec.ProcurementRequisitionID = req.ID
 			rec.ProcurementStatus = req.Status
+		} else if !errors.Is(perr, procurementclient.ErrRequisitionNotFound) {
+			slog.Warn("procurement state not shown on a fuel request", "fuelRequest", id, "err", perr)
 		}
 	}
 	c.JSON(http.StatusOK, rec)
