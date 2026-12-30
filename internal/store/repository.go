@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -188,8 +189,8 @@ func (r *Repository) Log(ctx context.Context, action, entity, id, details, user 
 		user = "anonymous"
 	}
 	const q = `
-        INSERT INTO audit_entries (action, entity, ref_id, details, user_id, "user")
-        VALUES ($1, $2, $3, NULLIF($4, ''), NULL, $5)
+        INSERT INTO audit_entries (action, entity, ref_id, details, "user")
+        VALUES ($1, $2, $3, NULLIF($4, ''), $5)
         RETURNING to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ts,
                   action, entity, ref_id, COALESCE(details, ''), "user"`
 	var e models.AuditEntry
@@ -200,11 +201,13 @@ func (r *Repository) Log(ctx context.Context, action, entity, id, details, user 
 }
 
 // LogBest is the fire-and-forget variant the handler layer uses on the
-// happy path: it swallows any audit-write error so a failed log never
+// happy path: it only logs an audit-write error, so a failed log never
 // fails the underlying domain operation. Tradeoff: rare audit gaps in
 // exchange for never short-circuiting the user request on a logging blip.
 func (r *Repository) LogBest(ctx context.Context, action, entity, id, details, user string) {
-	_, _ = r.Log(ctx, action, entity, id, details, user)
+	if _, err := r.Log(ctx, action, entity, id, details, user); err != nil {
+		slog.Warn("activity log entry not written", "action", action, "entity", entity, "err", err)
+	}
 }
 
 // AuditFilter is the query shape for AuditSearch. Empty fields are not

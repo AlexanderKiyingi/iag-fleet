@@ -16,24 +16,43 @@ import (
 )
 
 // Emails about requests, sent by iag-notifications: a new vehicle or fuel
-// request goes to the Fleet desk, its decision to whoever sent it.
+// request goes to the people who decide on it, its decision to whoever sent it,
+// and an approved fuel request to Procurement, who import it as a requisition.
 //
-// The desk is the audience "approvals.fleet", whose addresses an administrator
-// keeps in the notifications service. NOTIFY_DEFAULT_RECIPIENT stands in until
-// that list has someone on it. All best effort: the request is saved either way.
+// Who that is, is kept in Fleet Settings (request_email_lists). A list with
+// nobody on it uses the desk's own list in iag-notifications, and
+// NOTIFY_DEFAULT_RECIPIENT until that has someone on it. All best effort: the
+// request is saved either way.
 
 const (
-	fleetDesk         = "approvals.fleet"
 	senderFuelRequest = "fuel_request"
 	senderRequest     = "service_request"
+
+	listVehicle     = "vehicle"
+	listFuel        = "fuel"
+	listProcurement = "procurement"
 )
 
+// deskOf is the iag-notifications audience behind each list.
+var deskOf = map[string]string{
+	listVehicle:     "approvals.fleet",
+	listFuel:        "approvals.fleet",
+	listProcurement: "approvals.procurement",
+}
+
 // FleetAppURL is where the links in these emails point.
-func FleetAppURL() string {
-	if u := strings.TrimRight(strings.TrimSpace(os.Getenv("FLEET_APP_URL")), "/"); u != "" {
+func FleetAppURL() string { return appURL("FLEET_APP_URL", "https://iag-fleet.vercel.app") }
+
+// ProcurementAppURL is where Procurement's own email points.
+func ProcurementAppURL() string {
+	return appURL("PROCUREMENT_APP_URL", "https://iag-procurement-inspireafrcagroup.vercel.app")
+}
+
+func appURL(key, def string) string {
+	if u := strings.TrimRight(strings.TrimSpace(os.Getenv(key)), "/"); u != "" {
 		return u
 	}
-	return "https://iag-fleet.vercel.app"
+	return def
 }
 
 // canReceiveMail leaves out the made-up .local addresses of platform accounts.
@@ -58,36 +77,48 @@ func rememberSender(c *gin.Context, repo *store.Repository, requestType, id stri
 	}
 }
 
-func tellDesk(ctx context.Context, ev *events.Bus, title, body, page string) {
+// tellList emails everyone on a list, or its desk when nobody is on it. One
+// email each, so nobody's address is shown to the others.
+func tellList(ctx context.Context, ev *events.Bus, repo *store.Repository, list, template, title, body, href string) {
 	if !ev.Enabled() {
 		return
 	}
-	ev.PublishFleetAlertTo(ctx, "email", fleetDesk, events.DefaultNotifyRecipient(), "approval.pending", map[string]string{
-		"Title": title, "Body": body, "Href": FleetAppURL() + page,
-	})
+	vars := map[string]string{"Title": title, "Body": body, "Href": href}
+	var emails []string
+	if repo != nil && repo.Notifications != nil {
+		lists, err := repo.Notifications.EmailLists(ctx)
+		if err != nil {
+			slog.Warn("request email list not read; using the desk", "list", list, "err", err)
+		}
+		emails = lists[list]
+	}
+	for _, to := range emails {
+		ev.PublishFleetAlertTo(ctx, "email", "", to, template, vars)
+	}
+	if len(emails) == 0 {
+		ev.PublishFleetAlertTo(ctx, "email", deskOf[list], events.DefaultNotifyRecipient(), template, vars)
+	}
 }
 
-// tellSender emails the person who sent the request. A named person carries no
-// audience: that would redirect their email to the desk. Only when they cannot
-// be reached does the desk stand in.
-func tellSender(ctx context.Context, ev *events.Bus, repo *store.Repository, requestType, id, title, body, page string) {
+// tellSender emails the person who sent the request, or the list that decides
+// on such requests when they cannot be reached.
+func tellSender(ctx context.Context, ev *events.Bus, repo *store.Repository, requestType, list, id, title, body, href string) {
 	if !ev.Enabled() {
 		return
 	}
-	recipient, audience := "", ""
 	if repo != nil && repo.Notifications != nil {
 		email, err := repo.Notifications.SenderEmail(ctx, requestType, id)
 		if err != nil {
 			slog.Warn("request sender lookup failed", "type", requestType, "err", err)
 		}
-		recipient = email
+		if email != "" {
+			ev.PublishFleetAlertTo(ctx, "email", "", email, "approval.decision", map[string]string{
+				"Title": title, "Body": body, "Href": href,
+			})
+			return
+		}
 	}
-	if recipient == "" {
-		recipient, audience = events.DefaultNotifyRecipient(), fleetDesk
-	}
-	ev.PublishFleetAlertTo(ctx, "email", audience, recipient, "approval.decision", map[string]string{
-		"Title": title, "Body": body, "Href": FleetAppURL() + page,
-	})
+	tellList(ctx, ev, repo, list, "approval.decision", title, body, href)
 }
 
 func askedBy(name, dept string) string {
@@ -122,13 +153,27 @@ func fuelAmount(r models.FuelRequest) string {
 	return s
 }
 
-func tellDeskOfFuelRequest(ctx context.Context, ev *events.Bus, r models.FuelRequest) {
+func tellDeskOfFuelRequest(ctx context.Context, ev *events.Bus, repo *store.Repository, r models.FuelRequest) {
 	if r.Status != "submitted" {
 		return
 	}
-	tellDesk(ctx, ev, fuelName(r)+" is waiting for a decision",
+	tellList(ctx, ev, repo, listFuel, "approval.pending", fuelName(r)+" is waiting for a decision",
 		withReason(fmt.Sprintf("%s asked for %s.", askedBy(r.RequesterName, r.RequesterDept), fuelAmount(r)), r.Notes),
-		"/fuel-requests")
+		FleetAppURL()+"/fuel-requests")
+}
+
+// tellProcurement says an approved fuel request is now theirs to source.
+func tellProcurement(ctx context.Context, ev *events.Bus, repo *store.Repository, r models.FuelRequest) {
+	if r.Status != "approved" {
+		return
+	}
+	body := fmt.Sprintf("%s asked for %s. Fleet approved it and sent it to Procurement as a purchase requisition.",
+		askedBy(r.RequesterName, r.RequesterDept), fuelAmount(r))
+	if r.EstTotal > 0 {
+		body += fmt.Sprintf(" Estimated cost: %s %.0f.", envOr("FLEET_FUEL_CURRENCY", "UGX"), r.EstTotal)
+	}
+	tellList(ctx, ev, repo, listProcurement, "approval.pending", fuelName(r)+" is ready for Procurement",
+		withReason(body, r.ReviewerNotes), ProcurementAppURL()+"/procurement-desk")
 }
 
 // requestTrip describes a vehicle request, which has no number of its own.
@@ -146,7 +191,7 @@ func requestTrip(r models.ServiceRequest) string {
 	return s
 }
 
-func tellDeskOfRequest(ctx context.Context, ev *events.Bus, r models.ServiceRequest) {
+func tellDeskOfRequest(ctx context.Context, ev *events.Bus, repo *store.Repository, r models.ServiceRequest) {
 	if r.Status != "submitted" {
 		return
 	}
@@ -154,15 +199,15 @@ func tellDeskOfRequest(ctx context.Context, ev *events.Bus, r models.ServiceRequ
 	if u := strings.TrimSpace(r.Urgency); u != "" {
 		body += " Urgency: " + u + "."
 	}
-	tellDesk(ctx, ev, "A vehicle request is waiting for a decision", body, "/requests")
+	tellList(ctx, ev, repo, listVehicle, "approval.pending", "A vehicle request is waiting for a decision", body, FleetAppURL()+"/requests")
 }
 
 func tellSenderOfDecision(ctx context.Context, ev *events.Bus, repo *store.Repository, before, after models.ServiceRequest) {
 	if before.Status == after.Status || (after.Status != "approved" && after.Status != "rejected") {
 		return
 	}
-	tellSender(ctx, ev, repo, senderRequest, after.ID, "Vehicle request "+after.Status,
+	tellSender(ctx, ev, repo, senderRequest, listVehicle, after.ID, "Vehicle request "+after.Status,
 		withReason(fmt.Sprintf("The vehicle request from %s was %s: %s.",
 			askedBy(after.RequesterName, after.RequesterDept), after.Status, requestTrip(after)), after.ReviewerNotes),
-		"/requests")
+		FleetAppURL()+"/requests")
 }

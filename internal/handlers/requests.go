@@ -48,7 +48,7 @@ func NewRequestResource(repo *store.Repository, ev *events.Bus) *Resource[models
 		return nil
 	}
 	r.AfterSingleCreate = func(ctx context.Context, item models.ServiceRequest) {
-		tellDeskOfRequest(ctx, ev, item)
+		tellDeskOfRequest(ctx, ev, repo, item)
 	}
 	r.BeforeUpdate = func(c *gin.Context, merged *models.ServiceRequest) error {
 		if err := validateRequestSource(merged); err != nil {

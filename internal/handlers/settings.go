@@ -241,6 +241,12 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 			Current:     func() any { return FleetAppURL() },
 		},
 		settings.Setting{
+			Key: "PROCUREMENT_APP_URL", Group: "Alerts", Kind: settings.Text, Default: "https://iag-procurement-inspireafrcagroup.vercel.app",
+			Label:       "Procurement web address",
+			Description: "Where the link in Procurement's fuel request email points.",
+			Current:     func() any { return ProcurementAppURL() },
+		},
+		settings.Setting{
 			Key: "EVENT_BUS_ENABLED", Group: "Integrations", Kind: settings.Bool, Default: "false",
 			Label:       "Publish and follow events",
 			Description: "Off: Fleet neither announces its records nor follows other tools' events.",

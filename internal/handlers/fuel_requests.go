@@ -62,7 +62,7 @@ func NewFuelRequests(repo *store.Repository, bus *events.Bus, records *FuelRecor
 	f.inner.BeforeCreate = f.beforeCreate
 	f.inner.BeforeUpdate = f.beforeUpdate
 	f.inner.AfterSingleCreate = func(ctx context.Context, r models.FuelRequest) {
-		tellDeskOfFuelRequest(ctx, f.Events, r)
+		tellDeskOfFuelRequest(ctx, f.Events, f.Repo, r)
 	}
 	return f
 }
@@ -291,7 +291,7 @@ func (f *FuelRequests) CreateRequest(c *gin.Context, rec *models.FuelRequest) (m
 	}
 	f.Repo.LogBest(c.Request.Context(), "create", f.inner.Entity, created.ID,
 		"from-request:"+rec.RequestID, currentUser(c, f.Repo))
-	tellDeskOfFuelRequest(c.Request.Context(), f.Events, created)
+	tellDeskOfFuelRequest(c.Request.Context(), f.Events, f.Repo, created)
 	return created, nil
 }
 
@@ -562,6 +562,7 @@ func (f *FuelRequests) approve(c *gin.Context) {
 	f.Repo.LogBest(ctx, action, "fuel_request", id, body.Notes, user)
 	f.emitApproved(ctx, updated, user)
 	f.notifyFuelDecision(ctx, updated)
+	tellProcurement(ctx, f.Events, f.Repo, updated)
 	c.JSON(http.StatusOK, updated)
 }
 
@@ -577,10 +578,10 @@ func (f *FuelRequests) writeFuelBlocked(c *gin.Context, status string) {
 // event emitted alongside it (fleet.fuel_request.approved) is for procurement's
 // sourcing bridge, not for people.
 func (f *FuelRequests) notifyFuelDecision(ctx context.Context, req models.FuelRequest) {
-	tellSender(ctx, f.Events, f.Repo, senderFuelRequest, req.ID, fuelName(req)+" "+req.Status,
+	tellSender(ctx, f.Events, f.Repo, senderFuelRequest, listFuel, req.ID, fuelName(req)+" "+req.Status,
 		withReason(fmt.Sprintf("%s from %s, for %s, was %s.",
 			fuelName(req), askedBy(req.RequesterName, req.RequesterDept), fuelAmount(req), req.Status), req.ReviewerNotes),
-		"/fuel-requests")
+		FleetAppURL()+"/fuel-requests")
 }
 
 // ─────────────────────────────── cancel ─────────────────────────────────
@@ -740,18 +741,25 @@ func (f *FuelRequests) emitApproved(ctx context.Context, req models.FuelRequest,
 	// downstream consumer — procurement's fleet-fuel bridge — can turn an
 	// approved fuel request into a sourcing requisition without a callback.
 	// Numbers are formatted as strings to match the fleet.fuel.recorded shape.
+	// requestNo and vehiclePlate are what people read; the ids are for matching.
+	plate := ""
+	if v, err := f.Repo.Vehicles.Get(ctx, req.VehicleID); err == nil {
+		plate = v.Plate
+	}
 	f.Events.PublishFleet(ctx, events.TypeFuelRequestApproved, events.FleetEventData(map[string]string{
-		"requestId":  req.ID,
-		"vehicleId":  req.VehicleID,
-		"status":     req.Status,
-		"approvedBy": user,
-		"litres":     fmt.Sprintf("%.2f", req.RequestedLitres),
-		"estTotal":   fmt.Sprintf("%.2f", req.EstTotal),
-		"currency":   envOr("FLEET_FUEL_CURRENCY", "UGX"),
-		"station":    req.Station,
-		"requester":  req.RequesterName,
-		"dept":       req.RequesterDept,
-		"purpose":    req.Purpose,
+		"requestId":    req.ID,
+		"requestNo":    req.RequestNo,
+		"vehiclePlate": plate,
+		"vehicleId":    req.VehicleID,
+		"status":       req.Status,
+		"approvedBy":   user,
+		"litres":       fmt.Sprintf("%.2f", req.RequestedLitres),
+		"estTotal":     fmt.Sprintf("%.2f", req.EstTotal),
+		"currency":     envOr("FLEET_FUEL_CURRENCY", "UGX"),
+		"station":      req.Station,
+		"requester":    req.RequesterName,
+		"dept":         req.RequesterDept,
+		"purpose":      req.Purpose,
 		// Chain linkage so consumers (and the audit trail) can tie the spend
 		// back to the vehicle request / journey plan it was raised against.
 		"serviceRequestId": req.RequestID,
