@@ -348,7 +348,6 @@ c.Header("Retry-After", "60")  // Fixed; could be calculated
 **Recommendation:** Add validation for:
 - `CORS_ORIGIN` format
 - `COOKIE_SECURE` must match deployment (HTTPS)
-- `SMTP_HOST` credentials are not empty if mail is required
 
 ### 14. Add Security.txt
 **Recommendation:** Create `.well-known/security.txt` to document how security issues should be reported.

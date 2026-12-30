@@ -35,9 +35,6 @@ cookies are not marked `Secure` (dev mode). Env vars:
 | `ADDR`         | Bind address (default `:8080`).                                    |
 | `CORS_ORIGIN`  | Allowed origin for credentialed CORS (default `http://localhost:3000`). |
 | `COOKIE_SECURE`| `true` to set `Secure` on the session cookie. Required when serving over HTTPS / cross-site. |
-| `APP_NAME` / `APP_URL` | Branding + base URL embedded in email links (default `HAULA Fleet` / `http://localhost:3000`). |
-| `REQUIRE_EMAIL_VERIFIED` | When `true` (default), unverified users can't log in. Staff/superusers always bypass. |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | SMTP credentials. **Leave `SMTP_HOST` blank to use the LogMailer** — emails print to stdout, which is great in dev to see the verification/reset links. |
 | `REDIS_URL` | Optional `redis://host:6379/0` (or `rediss://` for TLS). When set and reachable, JSON responses for `/api/dashboard/summary`, `/api/analytics/summary`, `/api/reference`, and `/api/reference/geo` are cached with short TTLs. If unset or the dial fails, the API behaves exactly as before ([`internal/cache`](./internal/cache) uses a no-op implementation). |
 | `CACHE_TTL_DASHBOARD_SEC` | Dashboard cache TTL in seconds (default **30**). |
 | `CACHE_TTL_ANALYTICS_SEC` | Analytics cache TTL in seconds (default **45**). |
@@ -64,7 +61,6 @@ backend/
     ├── store/                # generic Postgres-backed Collection[T] (reflection-driven SQL)
     ├── auth/                 # User/Group/Permission models, password hash, sessions, tokens, middleware
     ├── db/                   # pgx pool factory
-    ├── mail/                 # Mailer interface + SMTPMailer + LogMailer + embedded templates
     ├── iot/                  # Codec 8/8E parser, telemetry store, in-process SSE broker
     ├── cache/                # Optional Redis response cache ([cache.NoOp] when REDIS_URL unset)
     ├── jobs/                 # Shared batch tasks (telemetry aggregate + purge) for CLI entrypoints
@@ -242,7 +238,6 @@ The seed (`db/seed.sql`) creates four groups and one default user:
 | `[email protected]` | `admin`  | `admin`            | `admin`         | `is_active`, `is_staff`, `is_superuser` = true         | System administration; bypasses all permission checks |
 | `[email protected]`  | `demo`   | `demo`             | `fleet-manager` | `is_active=true`; `is_staff` and `is_superuser` = false | Tour-the-app account: full operational CRUD across the fleet domain, but cannot reach `/users` / `/groups` / `/iot-devices` admin pages and cannot reset/import the dataset |
 
-Both accounts ship with `email_verified=true` so login works without an SMTP relay configured.
 
 #### If the seeded credentials don't work
 
@@ -382,38 +377,9 @@ curl -s -b cookies.txt -X POST http://localhost:8080/api/users \
 curl -s -b cookies.txt -X POST http://localhost:8080/api/auth/logout
 ```
 
-### Email pipeline
+### Email
 
-Transactional email is sent via `internal/mail`. Two implementations:
-
-- **`SMTPMailer`** — used when `SMTP_HOST` is set. Dials the host with `net/smtp`, sends `multipart/alternative` (text + HTML).
-- **`LogMailer`** — fallback when `SMTP_HOST` is empty. Renders the email and writes it to stdout. Lets you copy the verify/reset link straight from the server log during dev.
-
-Templates live in [internal/mail/templates/](./internal/mail/templates) and are embedded into the binary via `embed.FS`. Each message has both `<name>.html` and `<name>.txt`:
-
-| Template            | Sent when                                                              |
-| ------------------- | ---------------------------------------------------------------------- |
-| `welcome`           | Admin creates a user with `emailVerified=true` (no verification needed) |
-| `verify_email`      | Admin creates a user without pre-verification, or `/auth/resend-verification` |
-| `password_reset`    | `/auth/forgot-password` finds the address                              |
-| `password_changed`  | After every password change (self, admin reset, or post-reset confirmation) |
-
-Email sending is fire-and-forget on a 30-second background context — slow SMTP doesn't block the request. Failures are logged.
-
-### Token model
-
-`auth_tokens` holds both reset-password and verify-email tokens, distinguished by `purpose`. The plaintext token is 32 random bytes (base64url) and only the SHA-256 hex digest is persisted. Tokens are single-use (a `used_at` stamp) and short-lived: reset = 1 hour, verify = 24 hours. Issuing a new token invalidates prior unused tokens for the same `(user, purpose)` so an old reset link can't be replayed if the user clicks "send again".
-
-### Frontend link contract
-
-Email links assume these frontend routes exist (build them in the Next.js app):
-
-| Email                | Link shape                                                    |
-| -------------------- | ------------------------------------------------------------- |
-| `welcome`            | `${APP_URL}/login`                                            |
-| `verify_email`       | `${APP_URL}/verify-email?token=<token>` → page calls `POST /api/auth/verify-email` |
-| `password_reset`     | `${APP_URL}/reset-password?token=<token>` → page calls `POST /api/auth/reset-password` |
-| `password_changed`   | `${APP_URL}/forgot-password` (footer recovery link)           |
+This service sends no email and has no mail settings. Alerts go to iag-notifications, which sends them (see [docs/PLATFORM_INTEGRATION.md](./docs/PLATFORM_INTEGRATION.md)). Sign-in and password emails belong to iag-authentication.
 
 ## IoT / GPS live tracking, history, fuel monitoring
 
