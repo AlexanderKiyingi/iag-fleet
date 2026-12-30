@@ -41,7 +41,14 @@ func NewRequestResource(repo *store.Repository, ev *events.Bus) *Resource[models
 		if item.Status == requestWithdrawn {
 			return fmt.Errorf("%w: a request is withdrawn with POST /requests/:id/withdraw", errInvalidRequestSrc)
 		}
-		return validateRequestAssignment(c.Request.Context(), repo, item)
+		if err := validateRequestAssignment(c.Request.Context(), repo, item); err != nil {
+			return err
+		}
+		rememberSender(c, repo, senderRequest, item.ID)
+		return nil
+	}
+	r.AfterSingleCreate = func(ctx context.Context, item models.ServiceRequest) {
+		tellDeskOfRequest(ctx, ev, item)
 	}
 	r.BeforeUpdate = func(c *gin.Context, merged *models.ServiceRequest) error {
 		if err := validateRequestSource(merged); err != nil {
@@ -102,6 +109,8 @@ func requestTransitionEffects(ctx context.Context, repo *store.Repository, ev *e
 			})
 		}
 	}
+
+	tellSenderOfDecision(ctx, ev, repo, before, after)
 
 	// Assignment event — fire once, the first time the request reaches
 	// "assigned" with both a vehicle and driver set.

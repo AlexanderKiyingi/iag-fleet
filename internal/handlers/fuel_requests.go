@@ -61,6 +61,9 @@ func NewFuelRequests(repo *store.Repository, bus *events.Bus, records *FuelRecor
 	}
 	f.inner.BeforeCreate = f.beforeCreate
 	f.inner.BeforeUpdate = f.beforeUpdate
+	f.inner.AfterSingleCreate = func(ctx context.Context, r models.FuelRequest) {
+		tellDeskOfFuelRequest(ctx, f.Events, r)
+	}
 	return f
 }
 
@@ -288,6 +291,7 @@ func (f *FuelRequests) CreateRequest(c *gin.Context, rec *models.FuelRequest) (m
 	}
 	f.Repo.LogBest(c.Request.Context(), "create", f.inner.Entity, created.ID,
 		"from-request:"+rec.RequestID, currentUser(c, f.Repo))
+	tellDeskOfFuelRequest(c.Request.Context(), f.Events, created)
 	return created, nil
 }
 
@@ -340,7 +344,11 @@ func (f *FuelRequests) beforeCreate(c *gin.Context, rec *models.FuelRequest) err
 	if rec.Odo <= 0 {
 		return fmt.Errorf("%w: odo: the vehicle's current odometer reading is required", errInvalidFuelRequest)
 	}
-	return f.validate(c.Request.Context(), rec)
+	if err := f.validate(c.Request.Context(), rec); err != nil {
+		return err
+	}
+	rememberSender(c, f.Repo, senderFuelRequest, rec.ID)
+	return nil
 }
 
 // linkToServiceRequest validates and enriches a fuel request from the service
@@ -565,45 +573,14 @@ func (f *FuelRequests) writeFuelBlocked(c *gin.Context, status string) {
 	})
 }
 
-// notifyFuelDecision emails the requester the outcome of their fuel request.
-//
-// The domain event emitted alongside this (fleet.fuel_request.approved) exists
-// for procurement's sourcing bridge, not for people — so before this, a
-// requester learned nothing either way. fleet.alert.raised only fires from the
-// signal scanner at "crit" severity, which an approval never reaches.
-//
-// CreatedBy is a user id, so the address comes from the notifications store;
-// when it cannot be resolved the fleet desk stands in, with the requester
-// named in the body. Best effort — the decision is committed either way.
+// notifyFuelDecision emails whoever sent the fuel request its outcome. The
+// event emitted alongside it (fleet.fuel_request.approved) is for procurement's
+// sourcing bridge, not for people.
 func (f *FuelRequests) notifyFuelDecision(ctx context.Context, req models.FuelRequest) {
-	if f.Events == nil || !f.Events.Enabled() {
-		return
-	}
-	// A resolved requester is a specific person and carries NO audience: an
-	// audience resolves to whoever an administrator has put on the fleet desk,
-	// which would redirect a personal notification away from the person it is
-	// about. Only the desk fallback is routable.
-	recipient := ""
-	audience := ""
-	if req.CreatedBy != "" && f.Repo != nil && f.Repo.Notifications != nil {
-		if email, err := f.Repo.Notifications.RecipientEmail(ctx, req.CreatedBy); err == nil {
-			recipient = strings.TrimSpace(email)
-		}
-	}
-	if recipient == "" {
-		recipient = events.DefaultNotifyRecipient()
-		audience = "approvals.fleet"
-	}
-	outcome := req.Status // "approved" or "rejected"
-	body := fmt.Sprintf("Fuel request %s for %.2f litres (%s) raised by %s was %s.",
-		req.ID, req.RequestedLitres, req.Station, req.RequesterName, outcome)
-	if strings.TrimSpace(req.ReviewerNotes) != "" {
-		body += " Reason: " + req.ReviewerNotes
-	}
-	f.Events.PublishFleetAlertTo(ctx, "email", audience, recipient, "approval.decision", map[string]string{
-		"Title": "Fuel request " + outcome + ": " + req.ID,
-		"Body":  body,
-	})
+	tellSender(ctx, f.Events, f.Repo, senderFuelRequest, req.ID, fuelName(req)+" "+req.Status,
+		withReason(fmt.Sprintf("%s from %s, for %s, was %s.",
+			fuelName(req), askedBy(req.RequesterName, req.RequesterDept), fuelAmount(req), req.Status), req.ReviewerNotes),
+		"/fuel-requests")
 }
 
 // ─────────────────────────────── cancel ─────────────────────────────────

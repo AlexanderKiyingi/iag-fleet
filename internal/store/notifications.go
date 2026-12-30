@@ -168,6 +168,25 @@ func (s *NotificationsStore) RecipientEmail(ctx context.Context, userID string) 
 }
 
 // RegisterRecipient records a platform user for in-app notification fan-out.
+func (s *NotificationsStore) RememberSender(ctx context.Context, requestType, requestID, email string) error {
+	_, err := s.pool.Exec(ctx, `
+        INSERT INTO request_senders (request_type, request_id, email) VALUES ($1, $2, $3)
+        ON CONFLICT DO NOTHING`, requestType, requestID, email)
+	return err
+}
+
+// SenderEmail is where to write to whoever sent a request; "" when unknown.
+func (s *NotificationsStore) SenderEmail(ctx context.Context, requestType, requestID string) (string, error) {
+	var email string
+	err := s.pool.QueryRow(ctx,
+		`SELECT email FROM request_senders WHERE request_type = $1 AND request_id = $2`, requestType, requestID,
+	).Scan(&email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return email, err
+}
+
 func (s *NotificationsStore) RegisterRecipient(ctx context.Context, userID, email string) error {
 	_, err := s.pool.Exec(ctx, `
         INSERT INTO notification_recipients (user_id, email, registered_at)
