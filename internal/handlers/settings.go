@@ -235,6 +235,12 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 			Current:     func() any { return events.DefaultNotifyRecipient() },
 		},
 		settings.Setting{
+			Key: "FLEET_APP_URL", Group: "Alerts", Kind: settings.Text, Default: "https://iag-fleet.vercel.app",
+			Label:       "Fleet web address",
+			Description: "Where the links in request emails point.",
+			Current:     func() any { return FleetAppURL() },
+		},
+		settings.Setting{
 			Key: "EVENT_BUS_ENABLED", Group: "Integrations", Kind: settings.Bool, Default: "false",
 			Label:       "Publish and follow events",
 			Description: "Off: Fleet neither announces its records nor follows other tools' events.",

@@ -63,6 +63,9 @@ type Resource[T any, PT store.IdentifiablePtr[T]] struct {
 	BeforeUpdate func(c *gin.Context, item *T) error
 	BeforeDelete func(ctx context.Context, id string) error
 	AfterCreate  func(ctx context.Context, item T)
+	// AfterSingleCreate runs for one record someone added, not for each row of
+	// a bulk import: an import must not send an email per row.
+	AfterSingleCreate func(ctx context.Context, item T)
 	AfterUpdate  func(ctx context.Context, before, after T)
 	AfterDelete  func(ctx context.Context, id string)
 }
@@ -174,6 +177,9 @@ func (r *Resource[T, PT]) create(c *gin.Context) {
 	}
 	if r.AfterCreate != nil {
 		r.AfterCreate(c.Request.Context(), created)
+	}
+	if r.AfterSingleCreate != nil {
+		r.AfterSingleCreate(c.Request.Context(), created)
 	}
 	r.Repo.LogBest(c.Request.Context(), "create", r.Entity, PT(&created).GetID(), "", currentUser(c, r.Repo))
 	c.JSON(http.StatusCreated, created)

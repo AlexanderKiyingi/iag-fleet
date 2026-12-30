@@ -310,9 +310,9 @@ func (b *Bus) PublishFleetAlertTo(ctx context.Context, channel, audience, recipi
 	if key == "" {
 		key = audience
 	}
-	if err := b.publish(ctx, PlatformEvent{Type: TypeFleetAlertRaised, Data: data}, key); err != nil {
-		slog.Warn("fleet.alert.raised publish failed", "recipient", recipient, "audience", audience, "err", err)
-	}
+	// Queued like every other event, so a caller does not wait on Kafka and a
+	// broker that is down does not lose the email.
+	b.PublishFleet(ctx, TypeFleetAlertRaised, data, key, "")
 }
 
 // FuelRecordedOrigin carries what a fuel record was raised against. Both fields

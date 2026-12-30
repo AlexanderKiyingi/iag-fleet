@@ -35,6 +35,8 @@ cookies are not marked `Secure` (dev mode). Env vars:
 | `ADDR`         | Bind address (default `:8080`).                                    |
 | `CORS_ORIGIN`  | Allowed origin for credentialed CORS (default `http://localhost:3000`). |
 | `COOKIE_SECURE`| `true` to set `Secure` on the session cookie. Required when serving over HTTPS / cross-site. |
+| `FLEET_APP_URL` | Where links in request emails point (default `https://iag-fleet.vercel.app`). |
+| `NOTIFY_DEFAULT_RECIPIENT` | Address for desk emails until the `approvals.fleet` list in iag-notifications has someone on it. Unset: they reach nobody until then. |
 | `REDIS_URL` | Optional `redis://host:6379/0` (or `rediss://` for TLS). When set and reachable, JSON responses for `/api/dashboard/summary`, `/api/analytics/summary`, `/api/reference`, and `/api/reference/geo` are cached with short TTLs. If unset or the dial fails, the API behaves exactly as before ([`internal/cache`](./internal/cache) uses a no-op implementation). |
 | `CACHE_TTL_DASHBOARD_SEC` | Dashboard cache TTL in seconds (default **30**). |
 | `CACHE_TTL_ANALYTICS_SEC` | Analytics cache TTL in seconds (default **45**). |
