@@ -138,7 +138,7 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 	}, security.RateLimit(300, 60, security.ByIP)))
 
 	(&handlers.Platform{Repo: repo}).Register(api)
-	(&handlers.PlatformStatus{Services: opts.Platform}).Register(api)
+	(&handlers.PlatformStatus{Services: opts.Platform, Procurement: opts.Procurement}).Register(api)
 
 	// Resource Entity values match the codenames seeded in db/seed.sql so
 	// "view_<entity>", "add_<entity>", "change_<entity>", "delete_<entity>"

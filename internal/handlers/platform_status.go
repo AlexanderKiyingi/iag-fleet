@@ -8,11 +8,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/iag/fleet-tool/backend/internal/auth"
 	"github.com/iag/fleet-tool/backend/internal/platform"
+	"github.com/iag/fleet-tool/backend/internal/procurementclient"
 )
 
 // PlatformStatus exposes shared-service integration health for operators.
 type PlatformStatus struct {
 	Services platform.Services
+	// Procurement is nil when the integration is off.
+	Procurement *procurementclient.Client
 }
 
 func (p *PlatformStatus) Register(rg *gin.RouterGroup) {
@@ -24,6 +27,15 @@ func (p *PlatformStatus) status(c *gin.Context) {
 	defer cancel()
 
 	deps := p.Services.CheckReady(ctx)
+	if p.Procurement != nil {
+		// A signed-in read, not just "is it up": an address that answers but
+		// refuses fleet leaves fuel to be given out unauthorised.
+		d := platform.DependencyStatus{Name: "procurement", URL: p.Procurement.BaseURL(), OK: true}
+		if err := p.Procurement.Check(ctx); err != nil {
+			d.OK, d.Error = false, err.Error()
+		}
+		deps = append(deps, d)
+	}
 	allOK := true
 	for _, d := range deps {
 		if !d.Skipped && !d.OK {

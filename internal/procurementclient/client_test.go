@@ -54,3 +54,17 @@ func TestGetRequisitionByOrigin_NotFound(t *testing.T) {
 		t.Fatalf("err = %v, want ErrRequisitionNotFound", err)
 	}
 }
+
+// Check is healthy only when procurement let fleet in.
+func TestCheck(t *testing.T) {
+	for status, healthy := range map[int]bool{200: true, 404: true, 401: false, 403: false, 500: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte("{}"))
+		}))
+		if err := newTestClient(srv).Check(context.Background()); (err == nil) != healthy {
+			t.Errorf("%d: err = %v, want healthy = %v", status, err, healthy)
+		}
+		srv.Close()
+	}
+}
