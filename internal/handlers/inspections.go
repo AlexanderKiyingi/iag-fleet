@@ -46,8 +46,8 @@ func (h *Inspections) Register(rg *gin.RouterGroup) {
 	}
 	ins.Register(rg, "/inspections")
 
-	rg.POST("/inspections/:id/submit", auth.RequirePerm("change_vehicle_inspection"), h.submit)
-	rg.POST("/inspections/:id/create-defect-wo", auth.RequirePerm("change_vehicle_inspection"), h.createDefectWO)
+	rg.POST("/inspections/:id/submit", auth.RequirePerm("change_vehicle_inspection"), repeatSafe, h.submit)
+	rg.POST("/inspections/:id/create-defect-wo", auth.RequirePerm("change_vehicle_inspection"), repeatSafe, h.createDefectWO)
 }
 
 type submitInspectionBody struct {

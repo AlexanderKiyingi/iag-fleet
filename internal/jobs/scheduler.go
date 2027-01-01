@@ -102,6 +102,10 @@ func runTasks(ctx context.Context, tasks []scheduledTask) {
 	wg.Wait()
 }
 
+// repeatKeyRetention is how long a write can be sent again and still get its
+// first answer. Longer than any location should be out of contact.
+const repeatKeyRetention = 30 * 24 * time.Hour
+
 // Defaults for the scheduler's tunables.
 //
 // These live here rather than only in cmd/fleet-jobs's flag definitions
@@ -218,6 +222,11 @@ func (d SchedulerDeps) runFleetMaintenance(ctx context.Context) {
 
 	withTimeout(func(c context.Context) (int, error) { return RecomputeComplianceStatuses(c, d.Repo) }, "recompute-compliance")
 	withTimeout(func(c context.Context) (int, error) { return MarkOverdueMaintenance(c, d.Repo) }, "mark-mx-overdue")
+
+	withTimeout(func(c context.Context) (int, error) {
+		n, err := d.Repo.RepeatKeys().Prune(c, repeatKeyRetention)
+		return int(n), err
+	}, "prune-repeat-keys")
 
 	c, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()

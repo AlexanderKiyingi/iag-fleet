@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	platformdb "github.com/alvor-technologies/iag-platform-go/db"
+	"github.com/alvor-technologies/iag-platform-go/idempotency"
 
 	"github.com/iag/fleet-tool/backend/internal/models"
 )
@@ -100,6 +101,11 @@ type Repository struct {
 
 	// DisplayUnits is each user's km/mi, L/gal, economy display choice.
 	DisplayUnits *DisplayUnitsStore
+}
+
+// RepeatKeys holds the answers to writes sent with an Idempotency-Key (0089).
+func (r *Repository) RepeatKeys() *idempotency.Store {
+	return idempotency.NewStore(r.pool, "")
 }
 
 // NewRepository wires every Collection to its Postgres table.

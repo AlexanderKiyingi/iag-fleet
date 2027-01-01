@@ -93,8 +93,8 @@ func (r *Resource[T, PT]) Register(rg *gin.RouterGroup, base string) {
 	// array (the existing Next.js store, CSV exporters, etc.).
 	g.GET("/search", view, r.search)
 	g.GET("/:id", view, r.get)
-	g.POST("", add, r.create)
-	g.POST("/bulk", add, r.bulkCreate)
+	g.POST("", add, repeatSafe, r.create)
+	g.POST("/bulk", add, repeatSafe, r.bulkCreate)
 	// PUT does a strict full-replace — any field absent from the body is
 	// reset to its zero value. PATCH below preserves the existing fields
 	// and merges the body in. The Next.js frontend only ever uses PATCH
@@ -103,11 +103,11 @@ func (r *Resource[T, PT]) Register(rg *gin.RouterGroup, base string) {
 	// that legitimately want full-replace semantics — collapsing the two
 	// would force those callers to read-then-PATCH for a behaviour the
 	// HTTP standard already names.
-	g.PUT("/:id", change, r.replace)
-	g.PATCH("/:id", change, r.patch)
-	g.PATCH("/bulk", change, r.bulkPatch)
-	g.DELETE("/:id", del, r.remove)
-	g.DELETE("/bulk", del, r.bulkDelete)
+	g.PUT("/:id", change, repeatSafe, r.replace)
+	g.PATCH("/:id", change, repeatSafe, r.patch)
+	g.PATCH("/bulk", change, repeatSafe, r.bulkPatch)
+	g.DELETE("/:id", del, repeatSafe, r.remove)
+	g.DELETE("/bulk", del, repeatSafe, r.bulkDelete)
 }
 
 // maxBulkItems caps the array size accepted by /bulk. The whole batch is

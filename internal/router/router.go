@@ -122,6 +122,11 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 	if opts.Config.StrictRBAC() {
 		api.Use(auth.StrictRBAC())
 	}
+	// Before any route is registered: gin gives a route only the middleware
+	// that was there first.
+	if opts.Config.RepeatProtection {
+		handlers.UseRepeatProtection(api, repo.RepeatKeys())
+	}
 
 	// Per-endpoint rate limits. The numbers are conservative defaults;
 	// raise via env or a follow-up if real traffic warrants. Keys go to
@@ -350,8 +355,8 @@ func corsMiddleware(allowed string) gin.HandlerFunc {
 		}
 		c.Header("Access-Control-Allow-Credentials", "true")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Operator, X-CSRF-Token")
-		c.Header("Access-Control-Expose-Headers", "X-CSRF-Token")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Operator, X-CSRF-Token, Idempotency-Key")
+		c.Header("Access-Control-Expose-Headers", "X-CSRF-Token, Idempotent-Replayed")
 		c.Header("Access-Control-Max-Age", "86400")
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
