@@ -50,6 +50,10 @@ type Config struct {
 	// the item's own department.
 	WarehouseStockDepartment string
 
+	// RepeatProtection makes a record write sent twice with the same
+	// Idempotency-Key run once (FLEET_REPEAT_PROTECTION). Off by default.
+	RepeatProtection bool
+
 	// Finance owns stock items. PartsFollowFinance runs a consumer on
 	// KafkaFinanceTopic that links each part to its finance item and keeps its
 	// name, sku and status in step (PARTS_FOLLOW_FINANCE). PartsCreatedInFinance
@@ -188,6 +192,8 @@ func Load() (Config, error) {
 		WarehouseIssueDepartment:   strings.TrimSpace(envOr("WAREHOUSE_ISSUE_DEPARTMENT", "fleet-maintenance")),
 		WarehouseIssueFailOpen:     strings.EqualFold(os.Getenv("WAREHOUSE_ISSUE_FAIL_OPEN"), "true"),
 		WarehouseStockDepartment:   strings.TrimSpace(os.Getenv("WAREHOUSE_STOCK_DEPARTMENT")),
+
+		RepeatProtection: strings.EqualFold(os.Getenv("FLEET_REPEAT_PROTECTION"), "true"),
 
 		PartsFollowFinance:    strings.EqualFold(os.Getenv("PARTS_FOLLOW_FINANCE"), "true"),
 		PartsCreatedInFinance: strings.EqualFold(os.Getenv("PARTS_CREATED_IN_FINANCE"), "true"),
