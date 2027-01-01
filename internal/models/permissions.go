@@ -35,6 +35,8 @@ var crudEntities = []string{
 	"vehicle_pool", "vehicle_pool_member", "vehicle_cost_rate",
 	// The issues register (0083).
 	"fleet_issue",
+	// The Fleet desk's own lists (0084): budgets, purchase orders, counts…
+	"desk_record",
 }
 
 var workflowPermissions = []PermissionDescriptor{
