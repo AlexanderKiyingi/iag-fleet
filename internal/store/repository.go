@@ -83,6 +83,7 @@ type Repository struct {
 	RouteETAs               *Collection[models.RouteETA, *models.RouteETA]
 	// The issues register (0083).
 	Issues                  *Collection[models.FleetIssue, *models.FleetIssue]
+	DeskRecords             *Collection[models.DeskRecord, *models.DeskRecord]
 	TripPODs                *Collection[models.TripPOD, *models.TripPOD]
 	RoutePlaces             *Collection[models.RoutePlace, *models.RoutePlace]
 	FuelCards               *Collection[models.FuelCard, *models.FuelCard]
@@ -143,6 +144,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 		EmissionsEntries:        NewCollection[models.EmissionsEntry, *models.EmissionsEntry](pool, "emissions_entries"),
 		RouteETAs:               NewCollection[models.RouteETA, *models.RouteETA](pool, "route_etas"),
 		Issues:                  NewCollection[models.FleetIssue, *models.FleetIssue](pool, "fleet_issues"),
+		DeskRecords:             NewCollection[models.DeskRecord, *models.DeskRecord](pool, "desk_records"),
 		TripPODs:                NewCollection[models.TripPOD, *models.TripPOD](pool, "trip_pods"),
 		RoutePlaces:             NewCollection[models.RoutePlace, *models.RoutePlace](pool, "route_places"),
 		FuelCards:               NewCollection[models.FuelCard, *models.FuelCard](pool, "fuel_cards"),
@@ -452,6 +454,7 @@ func (r *Repository) SchemaSpecs() []ColumnSpec {
 		r.EmissionsEntries.Spec(),
 		r.RouteETAs.Spec(),
 		r.Issues.Spec(),
+		r.DeskRecords.Spec(),
 		r.TripPODs.Spec(),
 		r.RoutePlaces.Spec(),
 		r.FuelCards.Spec(),
