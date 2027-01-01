@@ -7,7 +7,7 @@
 # Monorepo:  docker build -f services/operations/fleet/Dockerfile --target monorepo .
 # Standalone: docker build -f Dockerfile --target standalone .   (iag-fleet repo root)
 
-FROM golang:1.25-alpine AS base
+FROM golang:1.27-alpine AS base
 RUN apk add --no-cache git
 ENV FLEET_IOT_DEP=/deps/fleet-iot \
     PLATFORM_GO_DEP=/deps/platform-go
