@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version: "1.27"
 
       # Check out the SAME commit the Dockerfile pins, not main. Testing against
       # main meant a stale FLEET_IOT_REF was invisible here: the pin sat three
