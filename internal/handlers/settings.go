@@ -49,6 +49,14 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 			Current:     func() any { return c.ApprovalChainsFromDB },
 		},
 
+		// Purchase orders
+		settings.Setting{
+			Key: "FLEET_LARGE_ORDER_LIMIT", Group: "Purchase orders", Kind: settings.Decimal, Default: "0",
+			Label:       "Purchase orders at or above this total need a senior approver",
+			Description: "Approving a purchase order of this total or more needs the large-order approval permission. 0 means no order is treated as large.",
+			Current:     func() any { return c.LargeOrderLimit },
+		},
+
 		// Fuel: authorisation and spending
 		settings.Setting{
 			Key: "FUEL_AUTHORIZATION_GATE_ENABLED", Group: "Fuel", Kind: settings.Bool, Default: "false",
