@@ -502,6 +502,16 @@ func (f *FuelRequests) approve(c *gin.Context) {
 	ctx := c.Request.Context()
 	user := currentUser(c, f.Repo)
 
+	// Approving past the department's fuel budget is an override.
+	if body.Approved && !auth.HasPerm(c, "override_budget") {
+		if req, err := f.Repo.FuelRequests.Get(ctx, id); err == nil && req.Status == "submitted" {
+			if over, _, _, err := fuelOverBudget(ctx, f.Repo, req); err == nil && over > 0 {
+				c.JSON(http.StatusForbidden, gin.H{"error": "This request is over its department's fuel budget, so it needs someone allowed to override budgets."})
+				return
+			}
+		}
+	}
+
 	var blocked string
 	var updated models.FuelRequest
 	apply := func() error {
