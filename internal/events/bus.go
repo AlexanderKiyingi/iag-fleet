@@ -57,6 +57,10 @@ const (
 	// only by POST /admin/fuel-requests/republish; live changes keep using the
 	// approved / cancelled / recorded events.
 	TypeFuelRequestSnapshot = "fleet.fuel.request_snapshot"
+	// A purchase order Fleet's department approved, for Procurement to import
+	// as a requisition, and one cancelled after that.
+	TypePurchaseOrderApproved  = "fleet.purchase_order.approved"
+	TypePurchaseOrderCancelled = "fleet.purchase_order.cancelled"
 	// Dispatch-chain approval gates (independent of one another).
 	TypeServiceRequestApproved           = "fleet.service_request.approved"
 	TypeServiceRequestAssignmentApproved = "fleet.service_request.assignment_approved"

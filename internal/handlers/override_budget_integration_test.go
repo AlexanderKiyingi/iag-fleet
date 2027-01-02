@@ -28,22 +28,22 @@ func deskRouter(repo *store.Repository, cfg config.Config, perms ...string) *gin
 		c.Next()
 	})
 	api := r.Group("/api")
-	NewDeskRecordResource(repo, cfg).Register(api, "/desk-records")
+	NewDeskRecordResource(repo, &PurchaseOrders{Repo: repo}).Register(api, "/desk-records")
 	NewFuelRequests(repo, nil, nil, nil, cfg).Register(api)
 	return r
 }
 
-// Approving a large order, deciding a budget request and approving fuel over
-// budget each need their own permission, judged on the server.
-func TestIntegration_OverrideBudgetAndLargeOrder(t *testing.T) {
+// Deciding a budget request and approving fuel over budget need their own
+// permission, judged on the server.
+func TestIntegration_OverrideBudget(t *testing.T) {
 	pool, done := testdb.Pool(t)
 	defer done()
 	testdb.TruncateRegistry(t, pool)
 	repo, ctx := store.NewRepository(pool), context.Background()
-	cfg := config.Config{LargeOrderLimit: 1000}
+	cfg := config.Config{}
 	base := []string{"fleet.view_desk_record", "fleet.add_desk_record", "fleet.change_desk_record", "fleet.approve_fuel_request"}
 	plain := deskRouter(repo, cfg, base...)
-	senior := deskRouter(repo, cfg, append([]string{"fleet.override_budget", "fleet.approve_large_order"}, base...)...)
+	senior := deskRouter(repo, cfg, append([]string{"fleet.override_budget"}, base...)...)
 
 	send := func(r *gin.Engine, method, path string, body any) (int, map[string]any) {
 		t.Helper()
@@ -63,25 +63,6 @@ func TestIntegration_OverrideBudgetAndLargeOrder(t *testing.T) {
 	setStatus := func(r *gin.Engine, id, status string) int {
 		code, _ := send(r, http.MethodPatch, "/api/desk-records/"+id, gin.H{"data": map[string]string{"status": status}})
 		return code
-	}
-
-	// Purchase orders: only one at or above the limit needs the permission.
-	big := create("purchase-order", map[string]string{"status": "Awaiting approval", "quantity": "10", "unitCost": "200"})
-	small := create("purchase-order", map[string]string{"status": "Awaiting approval", "quantity": "1", "unitCost": "100"})
-	if got := setStatus(plain, small, "Ordered"); got != 200 {
-		t.Errorf("small order: %d", got)
-	}
-	if got := setStatus(plain, big, "Ordered"); got != http.StatusForbidden {
-		t.Errorf("large order without the permission: %d", got)
-	}
-	if got := setStatus(senior, big, "Ordered"); got != 200 {
-		t.Errorf("large order with the permission: %d", got)
-	}
-	// With no limit set nothing is large.
-	open := deskRouter(repo, config.Config{}, base...)
-	free := create("purchase-order", map[string]string{"status": "Awaiting approval", "quantity": "100", "unitCost": "9999"})
-	if got := setStatus(open, free, "Ordered"); got != 200 {
-		t.Errorf("no limit set: %d", got)
 	}
 
 	// Budget requests: asking is free, deciding and logging an override are not.

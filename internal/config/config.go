@@ -118,11 +118,6 @@ type Config struct {
 	// Zero (FUEL_AUTHORIZATION_SINCE unset) applies the rule to every request.
 	FuelAuthorizationSince time.Time
 
-	// LargeOrderLimit is the order total at or above which approving a
-	// purchase order needs fleet.approve_large_order. 0 (unset) means no order
-	// is large, so nobody is asked for it until a limit is set.
-	LargeOrderLimit float64
-
 	// FuelFulfilTolerancePct is how far a fulfilment may exceed the approved
 	// litres and estimated total (default 10). Above it the pump actuals were
 	// never authorized — not by fleet's approver, and not by the procurement
@@ -234,13 +229,6 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("FUEL_FULFIL_TOLERANCE_PCT must be a non-negative number, got %q", raw)
 		}
 		cfg.FuelFulfilTolerancePct = pct
-	}
-	if raw := strings.TrimSpace(os.Getenv("FLEET_LARGE_ORDER_LIMIT")); raw != "" {
-		limit, err := strconv.ParseFloat(raw, 64)
-		if err != nil || limit < 0 {
-			return Config{}, fmt.Errorf("FLEET_LARGE_ORDER_LIMIT must be a non-negative number, got %q", raw)
-		}
-		cfg.LargeOrderLimit = limit
 	}
 	if raw := strings.TrimSpace(os.Getenv("FUEL_AUTHORIZATION_SINCE")); raw != "" {
 		since, err := parseCutover(raw)
