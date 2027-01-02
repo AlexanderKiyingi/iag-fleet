@@ -240,7 +240,7 @@ func New(repo *store.Repository, opts Options) *gin.Engine {
 	handlers.NewIssueResource(repo).Register(api, "/issues")
 
 	// The Fleet desk's own lists (0084): budgets, purchase orders, counts…
-	handlers.NewDeskRecordResource(repo, opts.Config).Register(api, "/desk-records")
+	handlers.NewDeskRecordResource(repo, &handlers.PurchaseOrders{Repo: repo, Events: opts.Events, Procurement: opts.Procurement}).Register(api, "/desk-records")
 
 	// Operations records and the carrier master (0057).
 	handlers.RegisterOperationsResources(api, repo)

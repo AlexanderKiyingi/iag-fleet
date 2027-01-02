@@ -10,6 +10,7 @@
 package procurementclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,6 +86,7 @@ func New(opts Options) *Client {
 // reconciliation.
 type Requisition struct {
 	ID       string  `json:"id"`
+	DocNo    string  `json:"docNo"`
 	Status   string  `json:"status"`
 	Total    float64 `json:"total"`
 	Currency string  `json:"currency"`
@@ -102,6 +104,30 @@ func (c *Client) GetRequisitionByOrigin(ctx context.Context, originRef string) (
 	return out, err
 }
 
+// MayApprove asks whether a person may approve this amount for their
+// department: Procurement keeps the list of who may approve how much. reason
+// is the refusal to show them, "" when they may. amount is in base currency.
+// A Procurement without the list yet answers 404: nothing is limited.
+func (c *Client) MayApprove(ctx context.Context, department, email string, roles []string, amount float64) (reason string, err error) {
+	body := map[string]any{"department": department, "email": email, "roles": roles, "amount": amount}
+	var out struct {
+		Allowed bool   `json:"allowed"`
+		Reason  string `json:"reason"`
+	}
+	err = c.send(ctx, http.MethodPost, "/api/v1/approval-limits/check", body, &out)
+	switch {
+	case errors.Is(err, ErrRequisitionNotFound):
+		return "", nil
+	case err != nil:
+		return "", err
+	case out.Allowed:
+		return "", nil
+	case out.Reason == "":
+		return "You may not approve this amount.", nil
+	}
+	return out.Reason, nil
+}
+
 // Check signs in to procurement and asks for a request that cannot exist, the
 // same call a fuel request makes. "Not found" is the healthy answer.
 func (c *Client) Check(ctx context.Context) error {
@@ -115,9 +141,24 @@ func (c *Client) Check(ctx context.Context) error {
 func (c *Client) BaseURL() string { return c.baseURL }
 
 func (c *Client) do(ctx context.Context, method, path string, out any) error {
-	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
+	return c.send(ctx, method, path, nil, out)
+}
+
+func (c *Client) send(ctx context.Context, method, path string, body, out any) error {
+	var payload io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("procurement: encode request: %w", err)
+		}
+		payload = bytes.NewReader(raw)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, payload)
 	if err != nil {
 		return fmt.Errorf("procurement: build request: %w", err)
+	}
+	if body != nil {
+		httpReq.Header.Set("Content-Type", "application/json")
 	}
 	httpReq.Header.Set("Accept", "application/json")
 	if err := c.tokens.AuthorizeRequest(ctx, httpReq); err != nil {

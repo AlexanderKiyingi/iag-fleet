@@ -49,14 +49,6 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 			Current:     func() any { return c.ApprovalChainsFromDB },
 		},
 
-		// Purchase orders
-		settings.Setting{
-			Key: "FLEET_LARGE_ORDER_LIMIT", Group: "Purchase orders", Kind: settings.Decimal, Default: "0",
-			Label:       "Purchase orders at or above this total need a senior approver",
-			Description: "Approving a purchase order of this total or more needs the large-order approval permission. 0 means no order is treated as large.",
-			Current:     func() any { return c.LargeOrderLimit },
-		},
-
 		// Fuel: authorisation and spending
 		settings.Setting{
 			Key: "FUEL_AUTHORIZATION_GATE_ENABLED", Group: "Fuel", Kind: settings.Bool, Default: "false",
@@ -100,8 +92,8 @@ func SettingsRegistry(c config.Config) *settings.Registry {
 		},
 		settings.Setting{
 			Key: "PROCUREMENT_INTEGRATION_ENABLED", Group: "Fuel", Kind: settings.Bool, Default: "false",
-			Label:       "Show Procurement's approval state on fuel requests",
-			Description: "Read the requisition Procurement raises from an approved fuel request. Read-only; it changes nothing in Procurement.",
+			Label:       "Send approved orders to Procurement and read back its decisions",
+			Description: "A purchase order Fleet approves goes to Procurement and is ordered once Procurement approves it. Fuel requests show Procurement's approval state. Off: Fleet's own approval is enough to order.",
 			ConnectsTo:  "procurement",
 			Needs: []settings.Need{
 				{Tool: "procurement", Key: "PROCUREMENT_FLEET_FUEL_BRIDGE_ENABLED", Value: "true", Why: "Procurement only creates the requisition when its fuel link is on"},

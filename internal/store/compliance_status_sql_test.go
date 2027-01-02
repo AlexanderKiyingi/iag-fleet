@@ -7,6 +7,8 @@ import (
 
 	"github.com/iag/fleet-tool/backend/internal/models"
 	"github.com/iag/fleet-tool/backend/internal/testdb"
+
+	"github.com/google/uuid"
 )
 
 // RecomputeComplianceStatuses derives status in SQL now, so the rule exists in
@@ -44,15 +46,22 @@ func TestIntegration_ComplianceStatusSQLMatchesGo(t *testing.T) {
 		{"CI-SQL-MISSING", ""},
 	}
 
+	vehicle := uuid.NewString()
+	if _, err := repo.Vehicles.Add(ctx, models.Vehicle{ID: vehicle, Plate: "T" + vehicle[:7], Type: "truck", Status: "idle"}); err != nil {
+		t.Fatalf("seed vehicle: %v", err)
+	}
+	ids := map[string]string{}
 	for _, tc := range cases {
+		id := uuid.NewString()
+		ids[tc.id] = id
 		// Seed with a deliberately wrong status so every row must be rewritten
 		// — that also exercises the IS DISTINCT FROM guard's positive branch.
 		if _, err := repo.Compliance.Add(ctx, models.ComplianceItem{
-			ID: tc.id, DocType: "test-doc", Expiry: tc.expiry, Status: "unset",
+			ID: id, VehicleID: vehicle, DocType: "test-doc", Expiry: tc.expiry, Status: "unset",
 		}); err != nil {
 			t.Fatalf("seed %s: %v", tc.id, err)
 		}
-		t.Cleanup(func() { _ = repo.Compliance.Delete(ctx, tc.id) })
+		t.Cleanup(func() { _ = repo.Compliance.Delete(ctx, id) })
 	}
 
 	if _, err := repo.RecomputeComplianceStatuses(ctx); err != nil {
@@ -60,7 +69,7 @@ func TestIntegration_ComplianceStatusSQLMatchesGo(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got, err := repo.Compliance.Get(ctx, tc.id)
+		got, err := repo.Compliance.Get(ctx, ids[tc.id])
 		if err != nil {
 			t.Fatalf("Get %s: %v", tc.id, err)
 		}

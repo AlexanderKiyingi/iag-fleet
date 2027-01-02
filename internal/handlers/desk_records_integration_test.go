@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/iag/fleet-tool/backend/internal/config"
 	"github.com/iag/fleet-tool/backend/internal/ctxkeys"
 	"github.com/iag/fleet-tool/backend/internal/store"
 	"github.com/iag/fleet-tool/backend/internal/testdb"
@@ -33,7 +32,8 @@ func TestIntegration_DeskRecords(t *testing.T) {
 		c.Set(ctxkeys.UserID, uuid.New())
 		c.Set(ctxkeys.Permissions, claims.Permissions)
 	})
-	NewDeskRecordResource(store.NewRepository(pool), config.Config{}).Register(r.Group("/api"), "/desk-records")
+	repo := store.NewRepository(pool)
+	NewDeskRecordResource(repo, &PurchaseOrders{Repo: repo}).Register(r.Group("/api"), "/desk-records")
 
 	call := func(want int, method, path string, body any) map[string]any {
 		t.Helper()

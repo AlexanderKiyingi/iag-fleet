@@ -6,6 +6,8 @@ import (
 
 	"github.com/iag/fleet-tool/backend/internal/models"
 	"github.com/iag/fleet-tool/backend/internal/testdb"
+
+	"github.com/google/uuid"
 )
 
 // Collection.Update committed while the UPDATE … RETURNING rows were still
@@ -18,14 +20,15 @@ func TestIntegration_CollectionUpdateCommits(t *testing.T) {
 	defer done()
 	ctx := context.Background()
 	repo := NewRepository(pool)
+	id := uuid.NewString()
 
 	if _, err := repo.Parts.Add(ctx, models.Part{
-		ID: "PT-UPD", Name: "Filter", Category: "Filters", SKU: "UPD-1", Stock: 5,
+		ID: id, Name: "Filter", Category: "Filters", SKU: "UPD-1", Stock: 5,
 	}); err != nil {
 		t.Fatalf("seed part: %v", err)
 	}
 
-	updated, err := repo.Parts.Update(ctx, "PT-UPD", func(p *models.Part) {
+	updated, err := repo.Parts.Update(ctx, id, func(p *models.Part) {
 		p.Stock = 2
 		p.Name = "Filter (renamed)"
 	})
@@ -38,7 +41,7 @@ func TestIntegration_CollectionUpdateCommits(t *testing.T) {
 
 	// The mutation must actually be committed, not just reflected in the
 	// RETURNING row of a transaction that never landed.
-	got, err := repo.Parts.Get(ctx, "PT-UPD")
+	got, err := repo.Parts.Get(ctx, id)
 	if err != nil {
 		t.Fatalf("Get after update: %v", err)
 	}
@@ -48,7 +51,7 @@ func TestIntegration_CollectionUpdateCommits(t *testing.T) {
 
 	// The connection must be reusable straight afterwards; a leaked Rows would
 	// surface here rather than in the call that caused it.
-	if _, err := repo.Parts.Update(ctx, "PT-UPD", func(p *models.Part) { p.Stock = 1 }); err != nil {
+	if _, err := repo.Parts.Update(ctx, id, func(p *models.Part) { p.Stock = 1 }); err != nil {
 		t.Fatalf("second consecutive Update: %v", err)
 	}
 }
@@ -59,13 +62,13 @@ func TestIntegration_CollectionUpdateMissingRow(t *testing.T) {
 	ctx := context.Background()
 	repo := NewRepository(pool)
 
-	if _, err := repo.Parts.Update(ctx, "PT-NOPE", func(p *models.Part) { p.Stock = 1 }); err != ErrNotFound {
+	if _, err := repo.Parts.Update(ctx, uuid.NewString(), func(p *models.Part) { p.Stock = 1 }); err != ErrNotFound {
 		t.Fatalf("Update on a missing row = %v, want ErrNotFound", err)
 	}
 
 	// The failed lookup must not strand the connection either.
 	if _, err := repo.Parts.Add(ctx, models.Part{
-		ID: "PT-AFTER", Name: "F", Category: "C", SKU: "A-1", Stock: 1,
+		ID: uuid.NewString(), Name: "F", Category: "C", SKU: "A-1", Stock: 1,
 	}); err != nil {
 		t.Fatalf("Add after a not-found Update: %v", err)
 	}

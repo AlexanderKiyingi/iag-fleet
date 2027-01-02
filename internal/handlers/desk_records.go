@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -9,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/iag/fleet-tool/backend/internal/auth"
-	"github.com/iag/fleet-tool/backend/internal/config"
 	"github.com/iag/fleet-tool/backend/internal/models"
 	"github.com/iag/fleet-tool/backend/internal/store"
 )
@@ -32,40 +32,16 @@ func deskNum(v string) float64 {
 	return f
 }
 
-// guardDeskPermissions holds back the two decisions that need a senior
-// permission, judged on the server from what is being saved:
-//   - a purchase order moving to Ordered when its total reaches the large-order
-//     limit (fleet.approve_large_order);
-//   - a budget request being decided, or an over-budget override being logged
-//     (fleet.override_budget).
-//
-// old is the stored record, nil on create.
-func guardDeskPermissions(c *gin.Context, cfg config.Config, r *models.DeskRecord, old *models.DeskRecord) error {
-	status := strings.ToLower(strings.TrimSpace(r.Data["status"]))
-	oldStatus := ""
+// guardBudgetDecision holds back a budget request being decided, or an
+// over-budget override being logged, for someone who may go over budget
+// (fleet.override_budget). old is the stored record, nil on create.
+func guardBudgetDecision(c *gin.Context, r, old *models.DeskRecord) error {
+	status, oldStatus := strings.ToLower(strings.TrimSpace(r.Data["status"])), ""
 	if old != nil {
 		oldStatus = strings.ToLower(strings.TrimSpace(old.Data["status"]))
 	}
-	if status == oldStatus {
-		return nil
-	}
-	switch r.Kind {
-	case "purchase-order":
-		// A save that leaves out the quantity or cost is judged on the stored ones.
-		field := func(k string) string {
-			if v, ok := r.Data[k]; ok || old == nil {
-				return v
-			}
-			return old.Data[k]
-		}
-		total := deskNum(field("quantity")) * deskNum(field("unitCost"))
-		if status == "ordered" && cfg.LargeOrderLimit > 0 && total >= cfg.LargeOrderLimit && !auth.HasPerm(c, "approve_large_order") {
-			return fmt.Errorf("%w: this order is large, so it needs someone allowed to approve large orders", errNotAllowed)
-		}
-	case "budget-request":
-		if (status == "approved" || status == "declined" || status == "override") && !auth.HasPerm(c, "override_budget") {
-			return fmt.Errorf("%w: only someone allowed to override budgets can decide this", errNotAllowed)
-		}
+	if status != oldStatus && (status == "approved" || status == "declined" || status == "override") && !auth.HasPerm(c, "override_budget") {
+		return fmt.Errorf("%w: only someone allowed to override budgets can decide this", errNotAllowed)
 	}
 	return nil
 }
@@ -91,25 +67,50 @@ func validateDeskRecord(_ *gin.Context, r *models.DeskRecord) error {
 }
 
 // NewDeskRecordResource mounts the Fleet desk's own lists (0084).
-func NewDeskRecordResource(repo *store.Repository, cfg config.Config) *Resource[models.DeskRecord, *models.DeskRecord] {
+func NewDeskRecordResource(repo *store.Repository, orders *PurchaseOrders) *Resource[models.DeskRecord, *models.DeskRecord] {
 	r := &Resource[models.DeskRecord, *models.DeskRecord]{
 		Repo: repo, Collection: repo.DeskRecords, Entity: "desk_record",
 	}
-	r.BeforeCreate = func(c *gin.Context, rec *models.DeskRecord) error {
+	guard := func(c *gin.Context, rec, old *models.DeskRecord) error {
 		if err := validateDeskRecord(c, rec); err != nil {
 			return err
 		}
-		return guardDeskPermissions(c, cfg, rec, nil)
+		if old != nil && old.Kind != rec.Kind {
+			return fmt.Errorf("%w: a record cannot move to another list", errInvalidDeskRecord)
+		}
+		switch rec.Kind {
+		case "purchase-order":
+			return orders.guard(c, rec, old)
+		case "budget-request":
+			return guardBudgetDecision(c, rec, old)
+		}
+		return nil
 	}
+	r.BeforeCreate = func(c *gin.Context, rec *models.DeskRecord) error { return guard(c, rec, nil) }
 	r.BeforeUpdate = func(c *gin.Context, rec *models.DeskRecord) error {
-		if err := validateDeskRecord(c, rec); err != nil {
+		stored, err := repo.DeskRecords.Get(c.Request.Context(), rec.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil // the save itself answers "not found"
+		}
+		if err != nil {
+			return err // judged against the stored record, or not at all
+		}
+		return guard(c, rec, &stored)
+	}
+	r.BeforeDelete = func(ctx context.Context, id string) error {
+		stored, err := repo.DeskRecords.Get(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil // the removal itself answers "not found"
+		}
+		if err != nil {
 			return err
 		}
-		var old *models.DeskRecord
-		if stored, err := repo.DeskRecords.Get(c.Request.Context(), rec.ID); err == nil {
-			old = &stored
+		if s := poStatus(&stored); stored.Kind == "purchase-order" && poApproved(s) && s != "received" {
+			return fmt.Errorf("%w: cancel this order before removing it", errNotAllowed)
 		}
-		return guardDeskPermissions(c, cfg, rec, old)
+		return nil
 	}
+	r.AfterCreate = func(ctx context.Context, rec models.DeskRecord) { orders.saved(ctx, nil, rec) }
+	r.AfterUpdate = func(ctx context.Context, before, after models.DeskRecord) { orders.saved(ctx, &before, after) }
 	return r
 }

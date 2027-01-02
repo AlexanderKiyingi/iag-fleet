@@ -49,7 +49,7 @@ var workflowPermissions = []PermissionDescriptor{
 	{Name: "fleet.approve_mileage_jmp", Description: "Approve JMP mileage claims"},
 	{Name: "fleet.manage_approval_chains", Description: "Change who approves fleet requests, journeys and fuel, and in what order"},
 	{Name: "fleet.override_budget", Description: "Approve spending over a department's budget: fuel requests that go over it, and decisions on budget requests"},
-	{Name: "fleet.approve_large_order", Description: "Approve a purchase order at or above the large-order limit set in Fleet settings"},
+	{Name: "fleet.approve_purchase_order", Description: "Approve a Fleet purchase order for the department, before it goes to Procurement"},
 	{Name: "fleet.approve_fuel_request", Description: "Approve or reject fuel requests"},
 	{Name: "fleet.approve_service_request", Description: "Approve or reject service requests"},
 	{Name: "fleet.approve_assignment", Description: "Approve the vehicle/driver assignment"},

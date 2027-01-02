@@ -319,6 +319,9 @@ func main() {
 		Procurement:         procurementClient,
 	})
 
+	// Procurement's decisions on the orders Fleet sent it.
+	go (&handlers.PurchaseOrders{Repo: repo, Events: eventBus, Procurement: procurementClient}).Run(appCtx, 2*time.Minute)
+
 	notifCtx, cancelNotif := context.WithCancel(context.Background())
 	defer cancelNotif()
 	notifInterval := durationFromEnvSec("NOTIFICATIONS_SCAN_SEC", 60)

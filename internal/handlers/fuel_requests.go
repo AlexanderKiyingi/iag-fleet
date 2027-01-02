@@ -512,6 +512,15 @@ func (f *FuelRequests) approve(c *gin.Context) {
 		}
 	}
 
+	if body.Approved {
+		if req, err := f.Repo.FuelRequests.Get(ctx, id); err == nil && req.Status == "submitted" {
+			if why := overDepartmentLimit(c, f.procurement, req.EstTotal, f.cfg.FuelAuthorizationFailOpen); why != "" {
+				c.JSON(http.StatusForbidden, gin.H{"error": why})
+				return
+			}
+		}
+	}
+
 	var blocked string
 	var updated models.FuelRequest
 	apply := func() error {
