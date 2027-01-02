@@ -896,7 +896,7 @@ func respondError(c *gin.Context, err error) {
 
 func respondMutationError(c *gin.Context, err error) {
 	if errors.Is(err, errNotAllowed) {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		c.JSON(http.StatusForbidden, gin.H{"error": strings.TrimPrefix(err.Error(), errNotAllowed.Error()+": ")})
 		return
 	}
 	if errors.Is(err, errDriverDoubleBooked) || errors.Is(err, errVehicleDoubleBooked) ||
